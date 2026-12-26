@@ -2,7 +2,7 @@
 
 Order food from any AI assistant over MCP. What it must do is in [REQUIREMENTS.md](REQUIREMENTS.md), and how it works in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Status:** the commerce backend, MCP server and Genie web app work, and you can order by voice. Deployment is next.
+**Status:** the commerce backend, MCP server and Genie web app work, and you can order by voice. Live at https://twiggy-genie-jwhf.onrender.com.
 
 ## Run it
 
@@ -22,7 +22,7 @@ To work on the screens, run `npm run dev` and `npm run dev:web` together and ope
 
 - Genie is a client of the same `/mcp` server as any other assistant, with a token that lasts one reply.
 - The AI never sees a `confirmation_id`. `src/genie.ts` holds it, and only uses it when the preview was shown before the user's message and `src/consent.ts` reads that message as a clear yes. "Yes but make it two" is not one.
-- If the main model is overloaded or does not start answering within 12 seconds, a backup model takes over that step (`src/model.ts`).
+- If the main model fails or has not started answering within 4 seconds, a backup model is asked too, and the first answer is used (`src/model.ts`).
 - Any model works: Gemini by default, or an OpenAI-compatible service through `GENIE_BASE_URL`.
 
 ## Voice

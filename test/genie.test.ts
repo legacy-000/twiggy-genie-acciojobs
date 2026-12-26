@@ -131,14 +131,26 @@ test('a refusing or silent AI is replaced by the backup, quickly, and not asked 
   const answer = async () => ({ stream: simulateReadableStream({ chunks: [{ type: 'text-start', id: '1' }, { type: 'text-delta', id: '1', delta: 'Hi' }, { type: 'text-end', id: '1' }, { type: 'finish', finishReason: { unified: 'stop', raw: undefined }, usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } } }] as any[] }) })
   for (const broken of [async () => { throw new Error('503') }, () => new Promise<never>(() => {})]) {
     const main = new MockLanguageModelV4({ modelId: 'main', doStream: broken }), backup = new MockLanguageModelV4({ modelId: 'backup', doStream: answer })
-    const both = withBackup(main, backup, 50), start = Date.now()
+    const both = withBackup(main, backup, { hedgeMs: 50 }), start = Date.now()
     await both.doStream({ prompt: [] } as any)
     assert.equal((await streamText({ model: both, prompt: 'hi' }).response).modelId, 'backup')
     assert.ok(Date.now() - start < 1000)
     assert.deepEqual([main.doStreamCalls.length, backup.doStreamCalls.length], [1, 2])
   }
   const dead = new MockLanguageModelV4({ doStream: () => new Promise<never>(() => {}) })
-  await assert.rejects(async () => withBackup(dead, dead, 50).doStream({ prompt: [] } as any), /did not answer in time/)
+  await assert.rejects(async () => withBackup(dead, dead, { hedgeMs: 20, startMs: 50 }).doStream({ prompt: [] } as any), /did not answer in time/)
+
+  // A slow main model still wins if the backup is slower, a fast one never wakes the backup, and the loser is cancelled
+  const after = (ms: number) => async () => { await new Promise(r => setTimeout(r, ms)); return answer() }
+  for (const [mainMs, backupMs, winner, backupCalls] of [[120, 1000, 'main', 1], [5, 5, 'main', 0], [400, 20, 'backup', 1]] as const) {
+    const main = new MockLanguageModelV4({ modelId: 'main', doStream: after(mainMs) }), backup = new MockLanguageModelV4({ modelId: 'backup', doStream: after(backupMs) })
+    const { response } = streamText({ model: withBackup(main, backup, { hedgeMs: 60 }), prompt: 'hi' })
+    assert.equal((await response).modelId, winner)
+    await new Promise(r => setTimeout(r, 80))
+    assert.equal(backup.doStreamCalls.length, backupCalls)
+    const loser = winner === 'main' ? backup : main
+    if (backupCalls) assert.equal(loser.doStreamCalls[0]!.abortSignal!.aborted, true)
+  }
 })
 
 test('AI failures are explained, change nothing, and do not block the next message', async () => {

@@ -15,35 +15,44 @@ export function modelFromEnv(env = process.env): LanguageModel | undefined {
 }
 
 /**
- * Uses the backup when the main model refuses or has not started answering in time, and then leaves the main one alone for a while.
- * Switching is safe at this point: no text was shown and no tool was called for this step.
+ * When one model refuses, or has not started answering after a few seconds, the other is asked as well and the first to answer is used.
+ * After the main model loses, the backup goes first for a while.
+ * This is safe: it happens before any text is shown or tool is called for this step, and the slower answer is thrown away.
  */
-export function withBackup(main: Model, backup: Model, startMs = 12_000, restMs = 60_000): Model {
+export function withBackup(main: Model, backup: Model, { hedgeMs = 4_000, startMs = 12_000, restMs = 60_000 } = {}): Model {
   let restUntil = 0
   return wrapLanguageModel({
     model: main,
     middleware: {
       wrapStream: async ({ params }) => {
+        const cancel = new Map<Model, AbortController>()
         const start = async (model: Model) => {
-          const late = new AbortController(), timer = setTimeout(() => late.abort(new Error(`${model.modelId} did not answer in time`)), startMs)
+          const stop = new AbortController(), timer = setTimeout(() => stop.abort(new Error(`${model.modelId} did not answer in time`)), startMs)
+          cancel.set(model, stop)
           // Raced as well as aborted, in case a provider ignores the signal
-          const gaveUp = new Promise<never>((_, no) => late.signal.addEventListener('abort', () => no(late.signal.reason)))
-          try {
-            return await Promise.race([model.doStream({ ...params, abortSignal: params.abortSignal ? AbortSignal.any([params.abortSignal, late.signal]) : late.signal }), gaveUp])
-          } finally { clearTimeout(timer) }
+          const gaveUp = new Promise<never>((_, no) => stop.signal.addEventListener('abort', () => no(stop.signal.reason)))
+          const signal = params.abortSignal ? AbortSignal.any([params.abortSignal, stop.signal]) : stop.signal
+          try { return { model, result: await Promise.race([model.doStream({ ...params, abortSignal: signal }), gaveUp]) } } finally { clearTimeout(timer) }
         }
-        if (Date.now() >= restUntil) {
-          try { return await start(main) } catch (e: any) {
-            if (params.abortSignal?.aborted) throw e
-            restUntil = Date.now() + restMs
-            console.warn(`genie: ${main.modelId} failed (${e?.statusCode ?? e?.message}), using ${backup.modelId}`)
-          }
+        const [first, second] = Date.now() < restUntil ? [backup, main] : [main, backup]
+        const one = start(first)
+        let wake: NodeJS.Timeout
+        // The second starts when the first fails or is slow, and never if the first has answered or the user has gone
+        const two = Promise.race([one.then(() => 'answered', () => 'failed'), new Promise(ok => { wake = setTimeout(ok, hedgeMs, 'slow') })]).then(why => {
+          clearTimeout(wake)
+          return why === 'answered' || params.abortSignal?.aborted ? one : start(second)
+        })
+        const { model, result } = await Promise.any([one, two]).catch(async () => { throw await one.then(() => undefined, e => e) })
+        for (const [m, c] of cancel) if (m !== model) c.abort(new Error('Another model answered first'))
+        if (model !== first) {
+          restUntil = first === main ? Date.now() + restMs : 0
+          console.warn(`genie: ${first.modelId} was slow or failed, ${model.modelId} answered first`)
         }
+        if (model === main) return result
         // The wrapper goes by the main model's name, so say who really answered
-        const { stream, ...rest } = await start(backup)
-        return { ...rest, stream: stream.pipeThrough(new TransformStream({
+        return { ...result, stream: result.stream.pipeThrough(new TransformStream({
           transform(part, out) {
-            if (part.type === 'finish') out.enqueue({ type: 'response-metadata', modelId: backup.modelId })
+            if (part.type === 'finish') out.enqueue({ type: 'response-metadata', modelId: model.modelId })
             out.enqueue(part)
           },
         })) }
