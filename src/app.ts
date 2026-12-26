@@ -1,18 +1,24 @@
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import type { LanguageModel } from 'ai'
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express'
 import { z } from 'zod'
 import { Auth, EvalProfile, LogIn, ProfileChange, SignUp, type TokenKind } from './auth.ts'
 import { Commerce, ISSUES, MAX_QUANTITY, type User } from './commerce.ts'
 import type { Db } from './db.ts'
 import { AppError } from './errors.ts'
+import { Genie } from './genie.ts'
 import { createMcpServer } from './mcp.ts'
 
 const COOKIE = 'twiggy_session'
+const WEB = fileURLToPath(new URL('../web/dist', import.meta.url))
 
-export function createApp(db: Db, commerce: Commerce) {
-  const auth = new Auth(db), app = express()
+export function createApp(db: Db, commerce: Commerce, model?: LanguageModel) {
+  const auth = new Auth(db), genie = new Genie(db, commerce, auth, model), app = express()
   app.disable('x-powered-by')
   app.set('trust proxy', 1) // Render puts one proxy in front of us
+  app.use((_req, res, next) => { res.set({ 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' }); next() })
   app.use(express.json({ limit: '100kb' }))
 
   const bearer = (req: Request) => /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1]
@@ -31,7 +37,8 @@ export function createApp(db: Db, commerce: Commerce) {
 
   // Does not touch the database: constant health checks would stop Neon from ever sleeping and use up its free hours
   app.get('/healthz', (_req, res) => { res.json({ ok: true }) })
-  app.get('/', (_req, res) => { res.json({ name: 'Twiggy Genie', mcp: '/mcp', get_a_test_token: 'POST /api/eval/token' }) })
+  if (existsSync(WEB)) app.use(express.static(WEB))
+  else app.get('/', (_req, res) => { res.json({ name: 'Twiggy Genie', mcp: '/mcp', get_a_test_token: 'POST /api/eval/token' }) })
 
   // ---- accounts ----
   const byIp = (req: Request) => req.ip ?? ''
@@ -80,6 +87,18 @@ export function createApp(db: Db, commerce: Commerce) {
   app.get('/api/orders/:id', anyone, async (req, res) => { res.json(await commerce.track(me(res), id(req))) })
   app.post('/api/orders/:id/cancel', anyone, async (req, res) => { res.json(await commerce.cancel(me(res), id(req))) })
   app.post('/api/orders/:id/feedback', anyone, async (req, res) => { res.json(await commerce.feedback(me(res), { order_id: id(req), ...Feedback.parse(req.body) })) })
+
+  // ---- Genie: one JSON event per line, as they happen ----
+  app.get('/api/chat', session, async (_req, res) => { res.json({ ready: !!genie.model, messages: await genie.history(me(res)) }) })
+  app.delete('/api/chat', session, async (_req, res) => { await genie.clear(me(res)); res.status(204).end() })
+  app.post('/api/chat', session, limit(20, (_req, res) => me(res).id), limit(60, byIp), async (req, res) => {
+    const { message } = z.object({ message: z.string().trim().min(1).max(1000) }).parse(req.body), user = me(res)
+    genie.begin(user)
+    res.set({ 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' }).flushHeaders()
+    // If the browser goes away the turn still finishes, so an order is never left half recorded
+    await genie.reply(user, message, `http://127.0.0.1:${req.socket.localPort}/mcp`, e => { if (!res.destroyed) res.write(JSON.stringify(e) + '\n') })
+    res.end()
+  })
 
   // ---- MCP: stateless, so any instance can answer any request ----
   const mcpUser: RequestHandler = async (req, res, next) => {

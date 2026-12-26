@@ -95,8 +95,8 @@ export class Auth {
   }
 
   /** The token itself is shown once and never stored. */
-  async issueToken(userId: string, kind: TokenKind) {
-    const token = `tg_${kind}_${randomBytes(32).toString('base64url')}`, expires = new Date(Date.now() + LIFETIME[kind])
+  async issueToken(userId: string, kind: TokenKind, lifetime = LIFETIME[kind]) {
+    const token = `tg_${kind}_${randomBytes(32).toString('base64url')}`, expires = new Date(Date.now() + lifetime)
     await this.db.query('INSERT INTO tokens (hash,user_id,kind,expires_at) VALUES ($1,$2,$3,$4)', [sha(token), userId, kind, expires])
     return { token, expires_at: expires.toISOString() }
   }

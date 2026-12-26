@@ -98,6 +98,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS feedback (
     order_id text PRIMARY KEY REFERENCES orders ON DELETE CASCADE, rating int NOT NULL CHECK (rating BETWEEN 1 AND 5),
     issues text[] NOT NULL DEFAULT '{}', comment text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now())`,
+  // Genie's conversation, and the preview waiting for a yes
+  `CREATE TABLE IF NOT EXISTS chats (
+    user_id uuid PRIMARY KEY REFERENCES users ON DELETE CASCADE, messages jsonb NOT NULL, gate jsonb,
+    updated_at timestamptz NOT NULL DEFAULT now())`,
 ]
 
 const DATA = new URL('../data/twiggy_genie_v1/', import.meta.url)

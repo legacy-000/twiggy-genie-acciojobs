@@ -1,4 +1,4 @@
-# Render blueprint: New > Blueprint > pick this repo. DATABASE_URL is asked for on the page, never stored here.
+# Render blueprint: New > Blueprint > pick this repo. DATABASE_URL and GEMINI_API_KEY are asked for on the page, never stored here.
 services:
   - type: web
     name: twiggy-genie
@@ -8,6 +8,8 @@ services:
     healthCheckPath: /healthz
     envVars:
       - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
         sync: false
       - key: SIM_SPEED
         value: "10"

@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { simulateReadableStream } from 'ai'
+import { MockLanguageModelV4 } from 'ai/test'
+import { asksToCancel, isClearYes } from '../src/consent.ts'
+import { startServer, type Server } from './helpers.ts'
+
+// A scripted stand-in for the AI. Each entry is one step: a reply, or tool calls. It can be told to misbehave.
+type Step = string | [name: string, input?: object][] | Error
+let script: Step[] = []
+const prompts: string[] = []
+const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: 1, reasoning: undefined } }
+const model = new MockLanguageModelV4({
+  doStream: async options => {
+    prompts.push(JSON.stringify([options.prompt, options.tools]))
+    const step = script.shift() ?? 'Done.'
+    if (step instanceof Error) throw step
+    const body: any[] = typeof step === 'string'
+      ? [{ type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: step }, { type: 'text-end', id: 't' }]
+      : step.map(([toolName, input], i) => ({ type: 'tool-call', toolCallId: `c${prompts.length}_${i}`, toolName, input: JSON.stringify(input ?? {}) }))
+    const chunks: any[] = [{ type: 'stream-start', warnings: [] }, ...body, { type: 'finish', usage, finishReason: { unified: typeof step === 'string' ? 'stop' : 'tool-calls', raw: undefined } }]
+    return { stream: simulateReadableStream({ chunks, initialDelayInMs: null, chunkDelayInMs: null }) }
+  },
+})
+
+let s: Server, n = 0
+before(async () => { s = await startServer(model) })
+after(() => s.stop())
+const DOSA = 'D2114', LEMON_RICE_PEANUT = 'D2103'
+
+async function person(profile: object = {}) {
+  const res = await s.post('/api/auth/signup', { email: `g${n++}@example.com`, password: 'a long password', diet: 'veg', city: 'Bengaluru', address: '12 Test Road, Indiranagar', ...profile })
+  assert.equal(res.status, 201)
+  const headers = { cookie: res.headers.get('set-cookie')!.split(';')[0]! }
+  const get = async (path: string) => (await fetch(s.url + path, { headers })).json() as any
+  /** Sends a message while the AI follows the given script. Returns every event. */
+  const say = async (message: string, ...steps: Step[]) => {
+    script = steps
+    const r = await s.post('/api/chat', { message }, headers)
+    const events = (await r.text()).trim().split('\n').map(l => JSON.parse(l))
+    return { status: r.status, events, results: events.filter(e => e.type === 'tool_result').map(e => e.data), text: events.filter(e => e.type === 'text').map(e => e.delta).join('') }
+  }
+  return { headers, get, say, orders: async () => (await get('/api/orders')).orders.length as number }
+}
+const preview: Step[] = [[['add_to_cart', { dish_id: DOSA }], ['preview_order']], 'Shall I place it?']
+
+test('what counts as a clear yes', () => {
+  for (const yes of ['yes', 'Yes!', 'yesss', 'yep, place it', 'ok', 'sure, go ahead', 'haan', 'haan kar do', 'ji haan order kar do', 'place the order', 'yes please order it now', 'confirm', 'theek hai', 'do it', 'हाँ कर दो', 'हां जी', 'ठीक है'])
+    assert.equal(isClearYes(yes), true, yes)
+  for (const no of ['', 'no', 'nahi', 'hmm', 'maybe', 'yes but make it two', 'yes, two', 'haan do', 'ek aur', 'ok wait', 'yes?', 'is it spicy', 'ok how spicy is it', "don't place it", 'do not place the order', 'place', 'order', 'please', 'haan lekin kam teekha', 'yes and add a coke', 'नहीं', 'हाँ लेकिन', 'yes 2', 'shayad', 'the order', 'not ok', 'cancel', 'do order'])
+    assert.equal(isClearYes(no), false, no)
+  assert.ok(asksToCancel('please cancel it') && asksToCancel('order radd kar do') && !asksToCancel('where is it'))
+})
+
+test('orders only after the user says yes to the preview they saw', async () => {
+  const p = await person()
+  const first = await p.say('one mysore dosa', ...preview)
+  assert.equal(first.results[1].total, 272)
+  assert.equal(await p.orders(), 0)
+  const second = await p.say('yes', [['place_order']], 'Placed.')
+  assert.equal(second.results[0].status, 'placed')
+  assert.equal(await p.orders(), 1)
+  await p.say('yes', [['place_order']], 'x') // a stray second yes orders nothing
+  assert.equal(await p.orders(), 1)
+})
+
+test('an AI that skips the question cannot order', async () => {
+  const p = await person()
+  // Even when the message itself is a yes, the preview came after it
+  const rushed = await p.say('yes', [['add_to_cart', { dish_id: DOSA }], ['preview_order'], ['place_order']], [['place_order']], 'x')
+  assert.deepEqual(rushed.results.slice(2).map(r => r.error.code), ['no_clear_yes', 'no_clear_yes'])
+  for (const reply of ['hmm', 'yes but make it two', 'how spicy is it?']) assert.equal((await p.say(reply, [['place_order']], 'x')).results[0].error.code, 'no_clear_yes')
+  // An id made up by the AI is ignored, and a cart change cancels the question
+  assert.equal((await p.say('hmm', [['place_order', { confirmation_id: 'conf_x' }]], 'x')).results[0].error.code, 'no_clear_yes')
+  assert.equal((await p.say('yes', [['add_to_cart', { dish_id: DOSA }], ['place_order']], 'x')).results[1].error.code, 'no_preview')
+  assert.equal(await p.orders(), 0)
+})
+
+test('an order over ₹2,000 needs two separate yes messages', async () => {
+  const p = await person()
+  await p.say('ten dosas', [['add_to_cart', { dish_id: DOSA, quantity: 10 }], ['preview_order']], 'Place it?')
+  const once = await p.say('yes', [['place_order']], [['place_order']], 'Sure?')
+  assert.equal(once.results[0].status, 'needs_second_confirmation')
+  assert.equal(once.results[1].error.code, 'no_clear_yes')
+  assert.equal(await p.orders(), 0)
+  assert.equal((await p.say('yes', [['place_order']], 'Placed.')).results[0].status, 'placed')
+})
+
+test('a ticket edit outside the chat stops an old yes from working', async () => {
+  const p = await person()
+  await p.say('one mysore dosa', ...preview)
+  await s.post('/api/cart/items', { dish_id: DOSA }, p.headers)
+  assert.equal((await p.say('yes', [['place_order']], 'x')).results[0].error.code, 'confirmation_expired')
+  assert.equal(await p.orders(), 0)
+})
+
+test('the AI never sees confirmation ids, and allergens are refused', async () => {
+  const p = await person({ allergens: ['peanut'] })
+  prompts.length = 0
+  const r = await p.say('lemon rice', [['add_to_cart', { dish_id: LEMON_RICE_PEANUT }]], ...preview)
+  assert.equal(r.results[0].error.code, 'not_safe_for_user')
+  await p.say('yes', [['place_order']], 'ok')
+  assert.ok(prompts.length >= 4 && prompts.every(x => !x.includes('conf_') && !x.includes('confirmation_id":')))
+  assert.ok(!JSON.stringify(r.events).includes('conf_'))
+  assert.match(prompts.at(-1)!, /peanut/)
+})
+
+test('cancels only when asked, and remembers the conversation', async () => {
+  const p = await person()
+  await p.say('one mysore dosa', ...preview)
+  const { order } = (await p.say('yes', [['place_order']], 'Placed.')).results[0]
+  assert.equal((await p.say('where is it', [['cancel_order', { order_id: order.order_id }]], 'x')).results[0].error.code, 'not_asked')
+  assert.equal((await p.say('cancel it', [['cancel_order', { order_id: order.order_id }]], 'Cancelled.')).results[0].status, 'CANCELLED')
+  const { messages } = await p.get('/api/chat')
+  assert.deepEqual(messages.slice(0, 3), [{ role: 'user', text: 'one mysore dosa' }, { role: 'assistant', text: 'Shall I place it?' }, { role: 'user', text: 'yes' }])
+  assert.equal((await fetch(s.url + '/api/chat', { method: 'DELETE', headers: p.headers })).status, 204)
+  assert.deepEqual((await p.get('/api/chat')).messages, [])
+})
+
+test('AI failures are explained, change nothing, and do not block the next message', async () => {
+  const p = await person()
+  const bad = await p.say('hi', new Error('boom'))
+  assert.ok(bad.events.some(e => e.type === 'error' && /Try again/.test(e.message)))
+  assert.ok(!JSON.stringify(bad.events).includes('boom'))
+  assert.equal((await p.say('hi', 'Hello.')).text, 'Hello.')
+  assert.equal((await s.post('/api/chat', { message: 'hi' })).status, 401)
+  assert.equal((await s.post('/api/chat', { message: 'hi' }, { Authorization: `Bearer ${await s.token()}` })).status, 401)
+  const { rows } = await s.db.query("SELECT count(*)::int AS n FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.kind='mcp' AND u.email IS NOT NULL")
+  assert.equal(rows[0].n, 0) // Genie's own tokens are gone after each turn
+})

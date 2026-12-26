@@ -18,6 +18,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Container builds, with the web app inside
+        run: docker build -q -t twiggy . && docker run --rm twiggy ls web/dist/index.html
       - name: Same tests on real Postgres
         run: npm run test:postgres
         env: { TEST_DATABASE_URL: "postgres://postgres:test@localhost:5432/postgres" }

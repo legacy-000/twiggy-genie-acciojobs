@@ -98,4 +98,4 @@ Tags: **[M]** the brief requires it, **[G]** the brief calls it good to have, **
 - Table booking.
 
 ## Stack
-TypeScript, Express, the official MCP SDK, Postgres (Neon), React + Vite, Tailwind, shadcn/ui, Motion, Vercel AI SDK, Gemini. One Docker container on Render.
+TypeScript, Express, the official MCP SDK, Postgres (Neon), React + Vite, plain CSS, Vercel AI SDK, Gemini. One Docker container on Render.

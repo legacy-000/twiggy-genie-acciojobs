@@ -2,7 +2,7 @@
 
 Order food from any AI assistant over MCP. What it must do is in [REQUIREMENTS.md](REQUIREMENTS.md).
 
-**Status:** the commerce backend and MCP server work. The Genie web app, evals and deployment are next. The approved design is in `mockup/`.
+**Status:** the commerce backend, MCP server and Genie web app work. Evals, voice and deployment are next.
 
 ## Run it
 
@@ -10,9 +10,19 @@ Needs Node 22 or newer. Nothing else: without a `DATABASE_URL` it uses an embedd
 
 ```
 npm install
-npm run dev
+npm run build
+npm start
 npm test
 ```
+
+Open http://localhost:3000. For Genie's chat, copy `.env.example` to `.env` and set `GEMINI_API_KEY`. Without it, browsing, the cart and ordering still work.
+To work on the screens, run `npm run dev` and `npm run dev:web` together and open http://localhost:5173.
+
+## How Genie stays safe
+
+- Genie is a client of the same `/mcp` server as any other assistant, with a token that lasts one reply.
+- The AI never sees a `confirmation_id`. `src/genie.ts` holds it, and only uses it when the preview was shown before the user's message and `src/consent.ts` reads that message as a clear yes. "Yes but make it two" is not one.
+- Any model works: Gemini by default, or an OpenAI-compatible service through `GENIE_BASE_URL`.
 
 ## Get a test token
 
@@ -32,7 +42,7 @@ These accounts pay list prices, without our sample offers, so totals can be chec
 ## Deploy
 
 1. **Neon:** create a project in Singapore on Postgres 17 and copy its connection string.
-2. **Render:** New, Blueprint, pick this repo. Paste the connection string when it asks for `DATABASE_URL`.
+2. **Render:** New, Blueprint, pick this repo. Paste the connection string when it asks for `DATABASE_URL`, and your Gemini key for `GEMINI_API_KEY`.
 3. The first start creates the tables and loads the dataset. Check `https://<your-app>/healthz`.
 
 `render.yaml` uses a paid always-on plan, because the free one sleeps and the first call after a pause would be very slow.

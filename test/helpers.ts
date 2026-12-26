@@ -1,17 +1,18 @@
 import type { AddressInfo } from 'node:net'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import type { LanguageModel } from 'ai'
 import { createApp } from '../src/app.ts'
 import { Catalog } from '../src/catalog.ts'
 import { Commerce } from '../src/commerce.ts'
 import { openDb } from '../src/db.ts'
 
 /** A full server on a random port. Set TEST_DATABASE_URL to run against real Postgres instead of the embedded one. */
-export async function startServer() {
+export async function startServer(model?: LanguageModel) {
   const db = await openDb(process.env.TEST_DATABASE_URL)
   const clock = { skew: 0 }
   const commerce = new Commerce(db, await Catalog.load(db), 10, () => new Date(Date.now() + clock.skew))
-  const http = createApp(db, commerce).listen(0)
+  const http = createApp(db, commerce, model).listen(0)
   await new Promise(ok => http.once('listening', ok))
   const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}`
   const clients: Client[] = []
