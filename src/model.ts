@@ -4,14 +4,18 @@ import { wrapLanguageModel, type LanguageModel } from 'ai'
 
 type Model = Extract<Parameters<typeof wrapLanguageModel>[0]['model'], { specificationVersion: 'v4' }>
 
-/** Gemini by default, with a second Gemini model as backup. Any OpenAI-compatible service works by setting GENIE_BASE_URL, GENIE_API_KEY and GENIE_MODEL. */
+/** Gemini by default, with a second Gemini model as backup, then NVIDIA if it has a key. Any OpenAI-compatible service works by setting GENIE_BASE_URL, GENIE_API_KEY and GENIE_MODEL. */
 export function modelFromEnv(env = process.env): LanguageModel | undefined {
   if (env.GENIE_BASE_URL && env.GENIE_MODEL) return createOpenAICompatible({ name: 'genie', baseURL: env.GENIE_BASE_URL, apiKey: env.GENIE_API_KEY }).chatModel(env.GENIE_MODEL)
   if (!env.GEMINI_API_KEY) return
   const gemini = createGoogleGenerativeAI({ apiKey: env.GEMINI_API_KEY })
   const backup = env.GENIE_BACKUP_MODEL || 'gemini-3.5-flash-lite'
   const main = gemini(env.GENIE_MODEL || 'gemini-3.1-flash-lite')
-  return backup === 'none' ? main : withBackup(main, gemini(backup))
+  const both = backup === 'none' ? main : withBackup(main, gemini(backup))
+  if (!env.NVIDIA_API_KEY) return both
+  const nvidia = createOpenAICompatible({ name: 'nvidia', baseURL: 'https://integrate.api.nvidia.com/v1', apiKey: env.NVIDIA_API_KEY }).chatModel(env.NVIDIA_MODEL || 'qwen/qwen4-35b-a3b')
+  // Different company, different daily limit. Asked when both Gemini models refuse, or neither has answered in 9 seconds
+  return withBackup(both, nvidia, { hedgeMs: 9_000, startMs: 20_000 })
 }
 
 /**

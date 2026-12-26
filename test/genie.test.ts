@@ -153,6 +153,14 @@ test('a refusing or silent AI is replaced by the backup, quickly, and not asked 
   }
 })
 
+test('a third model covers when both others have run out, and says who it is', async () => {
+  const spent = (modelId: string) => new MockLanguageModelV4({ modelId, doStream: async () => { throw new Error('429') } })
+  const third = new MockLanguageModelV4({ modelId: 'third', doStream: async () => ({ stream: simulateReadableStream({ chunks: [{ type: 'text-start', id: '1' }, { type: 'text-delta', id: '1', delta: 'Hi' }, { type: 'text-end', id: '1' }, { type: 'finish', usage, finishReason: { unified: 'stop', raw: undefined } }] as any[] }) }) })
+  const start = Date.now(), r = streamText({ model: withBackup(withBackup(spent('a'), spent('b')), third), prompt: 'hi' })
+  assert.equal((await r.response).modelId, 'third')
+  assert.ok(Date.now() - start < 1000) // refusals are not waited out
+})
+
 test('AI failures are explained, change nothing, and do not block the next message', async () => {
   const p = await person()
   const bad = await p.say('hi', new Error('boom'))
