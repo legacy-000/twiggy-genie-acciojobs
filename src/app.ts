@@ -1,0 +1,129 @@
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express'
+import { z } from 'zod'
+import { Auth, EvalProfile, LogIn, ProfileChange, SignUp, type TokenKind } from './auth.ts'
+import { Commerce, ISSUES, MAX_QUANTITY, type User } from './commerce.ts'
+import type { Db } from './db.ts'
+import { AppError } from './errors.ts'
+import { createMcpServer } from './mcp.ts'
+
+const COOKIE = 'twiggy_session'
+
+export function createApp(db: Db, commerce: Commerce) {
+  const auth = new Auth(db), app = express()
+  app.disable('x-powered-by')
+  app.set('trust proxy', 1) // Render puts one proxy in front of us
+  app.use(express.json({ limit: '100kb' }))
+
+  const bearer = (req: Request) => /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1]
+  const cookie = (req: Request) => req.headers.cookie?.split(/;\s*/).find(c => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1)
+  const setCookie = (req: Request, res: Response, token: string, maxAge: number) =>
+    res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'strict', secure: req.secure, maxAge, path: '/' })
+  const signedIn = (kinds: TokenKind[]): RequestHandler => async (req, res, next) => {
+    const user = await auth.userFor(bearer(req) ?? cookie(req), kinds)
+    if (!user) throw new AppError('unauthorized', 'Log in first.', 401)
+    res.locals.user = user
+    next()
+  }
+  /** Changing a profile or issuing tokens needs the web session: an assistant's token cannot switch off an allergy. */
+  const session = signedIn(['session']), anyone = signedIn(['session', 'mcp'])
+  const me = (res: Response) => res.locals.user as User
+
+  // Does not touch the database: constant health checks would stop Neon from ever sleeping and use up its free hours
+  app.get('/healthz', (_req, res) => { res.json({ ok: true }) })
+  app.get('/', (_req, res) => { res.json({ name: 'Twiggy Genie', mcp: '/mcp', get_a_test_token: 'POST /api/eval/token' }) })
+
+  // ---- accounts ----
+  const byIp = (req: Request) => req.ip ?? ''
+  const startSession = async (req: Request, res: Response, user: User) => {
+    setCookie(req, res, (await auth.issueToken(user.id, 'session')).token, 14 * 86_400_000)
+    res.json({ user })
+  }
+  app.post('/api/auth/signup', limit(20, byIp), async (req, res) => startSession(req, res.status(201), await auth.signUp(SignUp.parse(req.body))))
+  app.post('/api/auth/login', limit(20, byIp), async (req, res) => startSession(req, res, await auth.logIn(LogIn.parse(req.body))))
+  app.post('/api/auth/logout', session, async (req, res) => {
+    await auth.revoke((bearer(req) ?? cookie(req))!)
+    res.clearCookie(COOKIE, { path: '/' }).status(204).end()
+  })
+  app.get('/api/me', anyone, (_req, res) => { res.json({ user: me(res) }) })
+  app.patch('/api/me', session, async (req, res) => { res.json({ user: await auth.updateProfile(me(res), ProfileChange.parse(req.body)) }) })
+  app.post('/api/me/mcp-token', session, async (_req, res) => { res.status(201).json(await auth.issueToken(me(res).id, 'mcp')) })
+  app.delete('/api/me/mcp-tokens', session, async (_req, res) => { await auth.revokeAll(me(res).id, 'mcp'); res.status(204).end() })
+
+  // Public on purpose: the brief's automated tests need it. Each call makes its own empty account
+  app.post('/api/eval/token', limit(300, byIp), async (req, res) => {
+    const user = await auth.evalUser(EvalProfile.parse(req.body))
+    res.json(await auth.issueToken(user.id, 'mcp'))
+  })
+
+  // ---- commerce ----
+  const flag = z.enum(['true', 'false']).transform(v => v === 'true')
+  const Search = z.object({
+    query: z.string().max(100), cuisine: z.string().max(40), veg_only: flag, include_closed: flag,
+    max_price: z.coerce.number().positive(), min_spice: z.coerce.number().min(0).max(5), max_spice: z.coerce.number().min(0).max(5),
+    min_rating: z.coerce.number().min(0).max(5), max_eta_minutes: z.coerce.number().positive(),
+    sort: z.enum(['rating', 'eta', 'price']), limit: z.coerce.number().int().min(1).max(50),
+  }).partial()
+  const CartChange = z.object({
+    dish_id: z.string().max(20), quantity: z.number().int().min(0).max(MAX_QUANTITY).default(1),
+    mode: z.enum(['add', 'set']).default('add'), replace_cart: z.boolean().default(false),
+  })
+  const Feedback = z.object({ rating: z.number().int().min(1).max(5), issues: z.array(z.enum(ISSUES)).max(6).default([]), comment: z.string().max(1000).default('') })
+  const id = (req: Request) => String(req.params.id)
+  app.get('/api/restaurants', anyone, (req, res) => { res.json(commerce.search(me(res), Search.parse(req.query))) })
+  app.get('/api/restaurants/:id/menu', anyone, (req, res) => { res.json(commerce.menu(me(res), id(req))) })
+  app.get('/api/cart', anyone, async (_req, res) => { res.json(await commerce.cart(me(res))) })
+  app.post('/api/cart/items', anyone, async (req, res) => { res.json(await commerce.addToCart(me(res), CartChange.parse(req.body))) })
+  app.post('/api/cart/preview', anyone, async (_req, res) => { res.json(await commerce.preview(me(res))) })
+  app.get('/api/orders', anyone, async (_req, res) => { res.json({ orders: await commerce.orders(me(res)) }) })
+  app.post('/api/orders', anyone, async (req, res) => { res.json(await commerce.place(me(res), z.object({ confirmation_id: z.string().max(100) }).parse(req.body).confirmation_id)) })
+  app.get('/api/orders/:id', anyone, async (req, res) => { res.json(await commerce.track(me(res), id(req))) })
+  app.post('/api/orders/:id/cancel', anyone, async (req, res) => { res.json(await commerce.cancel(me(res), id(req))) })
+  app.post('/api/orders/:id/feedback', anyone, async (req, res) => { res.json(await commerce.feedback(me(res), { order_id: id(req), ...Feedback.parse(req.body) })) })
+
+  // ---- MCP: stateless, so any instance can answer any request ----
+  const mcpUser: RequestHandler = async (req, res, next) => {
+    const user = await auth.userFor(bearer(req), ['mcp']) // header only: a browser cookie never reaches the tools
+    if (!user) {
+      res.status(401).set('WWW-Authenticate', 'Bearer realm="twiggy"').json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Send a valid Twiggy token: Authorization: Bearer <token>. The README explains how to get one.' } })
+      return
+    }
+    res.locals.user = user
+    next()
+  }
+  app.post('/mcp', mcpUser, limit(600, (_req, res) => me(res).id), async (req, res) => {
+    const server = createMcpServer(commerce, me(res))
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+    res.on('close', () => { void transport.close(); void server.close() })
+    await server.connect(transport as any)
+    await transport.handleRequest(req, res, req.body)
+  })
+  app.all('/mcp', mcpUser, (_req, res) => { res.status(405).set('Allow', 'POST').json({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'This server is stateless: use POST.' } }) })
+
+  app.use('/api', () => { throw new AppError('not_found', 'There is nothing at this address.', 404) })
+  app.use((e: any, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(e)
+    if (e instanceof AppError) return void res.status(e.status).json({ error: { code: e.code, message: e.message } })
+    if (e instanceof z.ZodError) return void res.status(400).json({ error: { code: 'invalid_input', message: e.issues.map(i => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') } })
+    if (e?.expose && e.status) return void res.status(e.status).json({ error: { code: 'bad_request', message: 'The request could not be read. Send valid JSON.' } })
+    console.error(e)
+    res.status(500).json({ error: { code: 'internal_error', message: 'Something went wrong on our side. Try again.' } })
+  })
+  return app
+}
+
+/** A simple per-minute limit, held in memory. Enough for one instance. */
+function limit(perMinute: number, key: (req: Request, res: Response) => string): RequestHandler {
+  let hits = new Map<string, number>(), windowEnds = 0
+  return (req, res, next) => {
+    const now = Date.now()
+    if (now > windowEnds) { hits = new Map(); windowEnds = now + 60_000 }
+    const k = key(req, res), n = (hits.get(k) ?? 0) + 1
+    hits.set(k, n)
+    if (n > perMinute) {
+      res.set('Retry-After', String(Math.ceil((windowEnds - now) / 1000)))
+      throw new AppError('too_many_requests', 'Too many requests. Wait a minute and try again.', 429)
+    }
+    next()
+  }
+}

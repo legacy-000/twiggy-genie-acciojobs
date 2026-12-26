@@ -1,0 +1,46 @@
+# Twiggy Genie
+
+Order food from any AI assistant over MCP. What it must do is in [REQUIREMENTS.md](REQUIREMENTS.md).
+
+**Status:** the commerce backend and MCP server work. The Genie web app, evals and deployment are next. The approved design is in `mockup/`.
+
+## Run it
+
+Needs Node 22 or newer. Nothing else: without a `DATABASE_URL` it uses an embedded Postgres in `.data/` and loads the dataset by itself.
+
+```
+npm install
+npm run dev
+npm test
+```
+
+## Get a test token
+
+```
+curl -X POST http://localhost:3000/api/eval/token -H "Content-Type: application/json" -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+Send it to `http://localhost:3000/mcp` (Streamable HTTP) as `Authorization: Bearer <token>`. Each call makes a fresh user.
+These accounts pay list prices, without our sample offers, so totals can be checked against the dataset.
+
+## Connect an assistant
+
+- **Claude:** Settings, Connectors, Add custom connector. Enter `https://<your-app>/mcp`, choose request headers, and add `Authorization` with the value `Bearer <token>`.
+- **MCP Inspector:** `npx @modelcontextprotocol/inspector`, transport Streamable HTTP, same URL and header.
+- **Cursor:** in `.cursor/mcp.json`: `{"mcpServers":{"twiggy":{"url":"https://<your-app>/mcp","headers":{"Authorization":"Bearer <token>"}}}}`
+
+## Deploy
+
+1. **Neon:** create a project in Singapore on Postgres 17 and copy its connection string.
+2. **Render:** New, Blueprint, pick this repo. Paste the connection string when it asks for `DATABASE_URL`.
+3. The first start creates the tables and loads the dataset. Check `https://<your-app>/healthz`.
+
+`render.yaml` uses a paid always-on plan, because the free one sleeps and the first call after a pause would be very slow.
+GitHub Actions runs the tests twice on every push: on the embedded database and on real Postgres.
+
+## Rules worth knowing
+
+- Delivery time = preparation + 3 minutes per straight-line kilometre (20 km/h). Test users are placed at the city centre.
+- A `confirmation_id` works once, for 10 minutes, for one exact cart. Orders above ₹2,000 or over budget get a second id from `place_order` and are only placed with that one.
+- `is_open` decides whether a restaurant takes orders. `open_hours` is shown but not enforced.
+- Orders move 10 times faster than real life. Change it with `SIM_SPEED`.

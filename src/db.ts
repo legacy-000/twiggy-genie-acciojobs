@@ -1,0 +1,134 @@
+import { PGlite } from '@electric-sql/pglite'
+import pg from 'pg'
+import { mkdirSync, readFileSync } from 'node:fs'
+
+export interface Sql {
+  query<T = any>(text: string, params?: unknown[]): Promise<{ rows: T[] }>
+}
+export interface Db extends Sql {
+  /** Runs fn in one transaction; any throw rolls everything back. */
+  tx<T>(fn: (sql: Sql) => Promise<T>): Promise<T>
+  close(): Promise<void>
+}
+
+/** Postgres when given a URL, otherwise an embedded Postgres (in memory when dir is omitted). */
+export async function openDb(url?: string, dir?: string): Promise<Db> {
+  const db = url ? connect(url) : await embed(dir)
+  await db.tx(migrate)
+  return db
+}
+
+function connect(url: string): Db {
+  const pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 10_000 })
+  pool.on('error', e => console.error('database connection lost:', e.message))
+  return {
+    query: (t, p) => pool.query(t, p as any[]) as any,
+    async tx(fn) {
+      const c = await pool.connect()
+      try {
+        await c.query('BEGIN')
+        const out = await fn({ query: (t, p) => c.query(t, p as any[]) as any })
+        await c.query('COMMIT')
+        return out
+      } catch (e) {
+        await c.query('ROLLBACK').catch(() => {})
+        throw e
+      } finally {
+        c.release()
+      }
+    },
+    close: () => pool.end(),
+  }
+}
+
+async function embed(dir?: string): Promise<Db> {
+  if (dir) mkdirSync(dir, { recursive: true })
+  const lite = await PGlite.create(dir ?? 'memory://')
+  return {
+    query: (t, p) => lite.query(t, p as any[]) as any,
+    tx: fn => lite.transaction(t => fn({ query: (q, p) => t.query(q, p as any[]) as any })) as any,
+    close: () => lite.close(),
+  }
+}
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS restaurants (
+    id text PRIMARY KEY, name text NOT NULL, city text NOT NULL, cuisine text NOT NULL,
+    description text NOT NULL, lat float8 NOT NULL, lng float8 NOT NULL, rating float8 NOT NULL,
+    open_hours text NOT NULL, is_open boolean NOT NULL, price_band int NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS dishes (
+    id text PRIMARY KEY, restaurant_id text NOT NULL REFERENCES restaurants, name text NOT NULL,
+    veg_type text NOT NULL CHECK (veg_type IN ('veg','egg','nonveg')), jain_friendly boolean NOT NULL,
+    spice_level int NOT NULL, allergens text[] NOT NULL, price int NOT NULL CHECK (price > 0),
+    prep_minutes int NOT NULL, rating float8 NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS dishes_restaurant ON dishes (restaurant_id)`,
+  // Our own sample offers: the dataset has none
+  `CREATE TABLE IF NOT EXISTS offers (
+    restaurant_id text PRIMARY KEY REFERENCES restaurants, percent int NOT NULL CHECK (percent BETWEEN 1 AND 90),
+    min_subtotal int NOT NULL, max_discount int NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS users (
+    id uuid PRIMARY KEY, email text UNIQUE, password_hash text, name text NOT NULL DEFAULT '',
+    diet text NOT NULL CHECK (diet IN ('veg','eggetarian','nonveg','jain')), allergens text[] NOT NULL DEFAULT '{}',
+    city text NOT NULL, address text NOT NULL, lat float8 NOT NULL, lng float8 NOT NULL,
+    budget int CHECK (budget > 0), offers_enabled boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS tokens (
+    hash text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+    kind text NOT NULL CHECK (kind IN ('session','mcp')), expires_at timestamptz NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now())`,
+  `CREATE INDEX IF NOT EXISTS tokens_user ON tokens (user_id)`,
+  `CREATE TABLE IF NOT EXISTS cart_items (
+    user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE, dish_id text NOT NULL REFERENCES dishes,
+    quantity int NOT NULL CHECK (quantity BETWEEN 1 AND 50), added_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, dish_id))`,
+  // One row per confirmation id. fingerprint pins the exact cart, prices and address the user was shown
+  `CREATE TABLE IF NOT EXISTS confirmations (
+    id text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE, fingerprint text NOT NULL,
+    step int NOT NULL CHECK (step IN (1,2)), expires_at timestamptz NOT NULL, used_at timestamptz)`,
+  `CREATE TABLE IF NOT EXISTS orders (
+    id text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+    confirmation_id text NOT NULL UNIQUE REFERENCES confirmations, restaurant_id text NOT NULL REFERENCES restaurants,
+    subtotal int NOT NULL, discount int NOT NULL, total int NOT NULL, address text NOT NULL, eta_minutes int NOT NULL,
+    placed_at timestamptz NOT NULL, accepted_at timestamptz NOT NULL, preparing_at timestamptz NOT NULL,
+    out_at timestamptz NOT NULL, delivered_at timestamptz NOT NULL, cancelled_at timestamptz)`,
+  `CREATE INDEX IF NOT EXISTS orders_user ON orders (user_id, placed_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS order_items (
+    order_id text NOT NULL REFERENCES orders ON DELETE CASCADE, dish_id text NOT NULL REFERENCES dishes,
+    name text NOT NULL, unit_price int NOT NULL, quantity int NOT NULL, PRIMARY KEY (order_id, dish_id))`,
+  `CREATE TABLE IF NOT EXISTS feedback (
+    order_id text PRIMARY KEY REFERENCES orders ON DELETE CASCADE, rating int NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    issues text[] NOT NULL DEFAULT '{}', comment text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now())`,
+]
+
+const DATA = new URL('../data/twiggy_genie_v1/', import.meta.url)
+const load = (f: string) => JSON.parse(readFileSync(new URL(f, DATA), 'utf8')) as any[]
+
+async function migrate(sql: Sql) {
+  await sql.query('SELECT pg_advisory_xact_lock(7462)') // two instances starting together take turns
+  for (const s of SCHEMA) await sql.query(s)
+  const { rows } = await sql.query<{ n: number }>('SELECT count(*)::int AS n FROM dishes')
+  if (rows[0]!.n > 0) return
+  const restaurants = load('restaurants.json')
+  await insert(sql, 'restaurants', restaurants, ['id', 'name', 'city', 'cuisine', 'description', 'lat', 'lng', 'rating', 'open_hours', 'is_open', 'price_band'])
+  await insert(sql, 'dishes', load('dishes.json'), ['id', 'restaurant_id', 'name', 'veg_type', 'jain_friendly', 'spice_level', 'allergens', 'price', 'prep_minutes', 'rating'])
+  await insert(sql, 'offers', sampleOffers(restaurants), ['restaurant_id', 'percent', 'min_subtotal', 'max_discount'])
+}
+
+async function insert(sql: Sql, table: string, rows: any[], cols: string[]) {
+  for (let i = 0; i < rows.length; i += 250) {
+    const chunk = rows.slice(i, i + 250)
+    const marks = chunk.map((_, r) => `(${cols.map((_, c) => `$${r * cols.length + c + 1}`).join(',')})`)
+    await sql.query(`INSERT INTO ${table} (${cols.join(',')}) VALUES ${marks.join(',')}`, chunk.flatMap(row => cols.map(c => row[c])))
+  }
+}
+
+/** The five offers shown in the approved design, then a repeating pattern over every third open restaurant. */
+function sampleOffers(restaurants: any[]) {
+  const offer = (restaurant_id: string, percent: number, min_subtotal: number, max_discount: number) =>
+    ({ restaurant_id, percent, min_subtotal, max_discount })
+  const shown = [offer('R085', 20, 500, 120), offer('R109', 30, 200, 80), offer('R073', 25, 400, 150), offer('R031', 25, 250, 75), offer('R019', 15, 400, 100)]
+  const pattern: [number, number, number][] = [[20, 500, 120], [15, 400, 100], [25, 300, 90]]
+  const rest = restaurants.filter(r => r.is_open && r.city !== 'Bengaluru').filter((_, i) => i % 3 === 0)
+    .map((r, i) => offer(r.id, ...pattern[i % 3]!))
+  return [...shown, ...rest]
+}
