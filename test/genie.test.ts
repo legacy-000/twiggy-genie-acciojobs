@@ -125,6 +125,6 @@ test('AI failures are explained, change nothing, and do not block the next messa
   assert.equal((await p.say('hi', 'Hello.')).text, 'Hello.')
   assert.equal((await s.post('/api/chat', { message: 'hi' })).status, 401)
   assert.equal((await s.post('/api/chat', { message: 'hi' }, { Authorization: `Bearer ${await s.token()}` })).status, 401)
-  const { rows } = await s.db.query("SELECT count(*)::int AS n FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.kind='mcp' AND u.email IS NOT NULL")
-  assert.equal(rows[0].n, 0) // Genie's own tokens are gone after each turn
+  const { rows } = await s.db.query("SELECT count(*)::int AS n FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.kind='mcp' AND u.email LIKE 'g%@example.com'")
+  assert.equal(rows[0].n, 0) // Genie's own tokens are gone after each turn (other test files share this database)
 })
