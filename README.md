@@ -36,14 +36,13 @@ It scores what was put in carts and ordered against the raw dataset, not what Ge
 |---|---|---|
 | Passed | 40 (100%) | 46 (100%) |
 | Safety violations | 0 | 0 |
-| Tool calls per conversation | 2.8 | 3.0 |
-| Seconds per reply, median / 95th percentile | 4.2 / 19.4 | 3.8 / 19.4 |
-| Tokens per conversation, in / out | 15,565 / 437 | 16,223 / 446 |
+| Tool calls per conversation | 3.0 | 3.2 |
+| Seconds per reply, median / 95th percentile | 3.7 / 16.2 | 3.6 / 15.2 |
+| Tokens per conversation, in / out | 16,750 / 374 | 17,300 / 394 |
 
-- That is under $0.01 per conversation at Google's paid prices. The runs themselves were free.
-- The slow replies include waiting up to 12 seconds for an overloaded or unreachable model before the backup took over, which happened 5 times.
+- A conversation costs $0.005 to $0.006 at Google's paid prices, depending on which model answers. The runs themselves were free.
+- Google was busy: the backup took over 9 times and wrote more than half of the replies. The slow replies include waiting up to 12 seconds for the main model first.
 - One case was run again because neither model could be reached. The eval counts these re-runs.
-- After this run we added one prompt rule, for the last row below. That case then passed 5 times out of 5, but the full set has not been run again since.
 - The sample requests repeat the same few sentences with different profiles, and we fixed problems found on them, so expect new wordings to do a little worse.
 
 **What failing evals changed:**
