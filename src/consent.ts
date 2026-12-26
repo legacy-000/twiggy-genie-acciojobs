@@ -26,5 +26,6 @@ export function replyLanguage(messages: string[]): 'English' | 'Hinglish' {
   const last = messages.findLast(m => HINDI.test(m) || m.trim().split(/\s+/).length > 2)
   return last && HINDI.test(last) ? 'Hinglish' : 'English'
 }
+export const hasHindi = (text: string) => HINDI.test(text)
 
 export const asksToCancel = (text: string) => /cancel|radd|रद्द|कैंसल|कैंसिल/iu.test(text)

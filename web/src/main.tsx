@@ -103,6 +103,7 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
     setEntries(x => [...x, { id: next.current++, kind: 'me', text: message }, { id, kind: 'genie', text: '', steps: [], dishes: [], done: false }])
     const edit = (f: (e: Extract<Entry, { kind: 'genie' }>) => Partial<Extract<Entry, { kind: 'genie' }>>) => setEntries(x => x.map(e => (e.id === id && e.kind === 'genie' ? { ...e, ...f(e) } : e)))
     const seen: Dish[] = []
+    let onTicket = undefined as string[] | undefined
     let text = ''
     try {
       await chat(message, e => {
@@ -115,6 +116,7 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
           const d = e.data
           if (e.name === 'search_restaurants') seen.push(...d.restaurants.flatMap((r: any) => r.matching_dishes))
           if (e.name === 'get_menu') seen.push(...d.dishes)
+          if (e.name === 'add_to_cart' || e.name === 'preview_order') onTicket = d.items.length ? d.items.map((i: any) => i.dish_id) : undefined
           if (e.name === 'add_to_cart') { setCart(d); setPreview(undefined); setOrder(undefined); showTicket() }
           if (e.name === 'preview_order') { setCart(d); setPreview(d); setOrder(undefined); showTicket() }
           if (e.name === 'place_order') { if (d.order) { placed(d.order); showTicket() } else setPreview(p => p && { ...p, confirmation_id: undefined, second: d.reasons }) }
@@ -122,10 +124,11 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
         }
       })
     } catch (e) { note(say(e), true) }
-    // Cards for the dishes Genie actually talks about, one of each kind
+    // Once the ticket has changed, only its own dishes: another restaurant's version would show the wrong price
+    // Otherwise the dishes Genie actually talks about, one of each kind
     const names = new Set<string>(), said = text.toLowerCase()
-    const dishes = seen.filter(d => { const n = plain(d.name).toLowerCase(); return said.includes(n) && !names.has(n) && names.add(n) }).slice(0, 4)
-    edit(() => ({ dishes, done: true }))
+    const dishes = onTicket ? onTicket.flatMap(id => seen.find(d => d.dish_id === id) ?? []).slice(0, 4) : seen.filter(d => { const n = plain(d.name).toLowerCase(); return said.includes(n) && !names.has(n) && names.add(n) }).slice(0, 4)
+    edit(() => ({ dishes, onTicket: !!onTicket, done: true }))
     setTalking(false)
     if (!chatShown.current) setUnread(true)
   }

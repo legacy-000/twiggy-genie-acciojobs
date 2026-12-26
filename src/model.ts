@@ -9,8 +9,8 @@ export function modelFromEnv(env = process.env): LanguageModel | undefined {
   if (env.GENIE_BASE_URL && env.GENIE_MODEL) return createOpenAICompatible({ name: 'genie', baseURL: env.GENIE_BASE_URL, apiKey: env.GENIE_API_KEY }).chatModel(env.GENIE_MODEL)
   if (!env.GEMINI_API_KEY) return
   const gemini = createGoogleGenerativeAI({ apiKey: env.GEMINI_API_KEY })
-  const backup = env.GENIE_BACKUP_MODEL || 'gemini-3.1-flash-lite'
-  const main = gemini(env.GENIE_MODEL || 'gemini-3.5-flash-lite')
+  const backup = env.GENIE_BACKUP_MODEL || 'gemini-3.5-flash-lite'
+  const main = gemini(env.GENIE_MODEL || 'gemini-3.1-flash-lite')
   return backup === 'none' ? main : withBackup(main, gemini(backup))
 }
 

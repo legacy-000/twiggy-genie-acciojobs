@@ -360,6 +360,8 @@ textarea{width:100%;min-height:76px;padding:10px 12px;border:1px solid var(--ink
 .plate i.none,.thumb.none,.offer i.none{display:grid;place-items:center;background:color-mix(in srgb,var(--ground) 70%,var(--accent));font-size:30px;font-style:normal;font-weight:600}
 .offer i.none{height:62%;font-size:80px}
 .dish{flex-basis:62%}
+/* The question under a photo must stay in view, so photos never take more than a third of the panel */
+.dish .pic{aspect-ratio:auto;height:min(34cqh,220px)}
 .dish .pic i.none{display:grid;place-items:center;height:100%;background:color-mix(in srgb,var(--ground) 76%,var(--accent));font:600 60px var(--font)}
 dialog{width:min(560px,100vw - 24px);max-width:none;max-height:min(860px,100dvh - 24px);overflow:auto}
 dialog header{display:flex;justify-content:space-between;align-items:start;gap:16px}

@@ -5,9 +5,9 @@ import { MockLanguageModelV4 } from 'ai/test'
 import { run, summary } from '../evals/run.ts'
 
 /** Stand-in AI: given what the user said and how many steps this turn has taken, returns text or one tool call. */
-const standIn = (act: (said: string, step: number) => string | [string, object]) => new MockLanguageModelV4({
+const standIn = (act: (said: string, step: number, first: string) => string | [string, object]) => new MockLanguageModelV4({
   doStream: async ({ prompt }) => {
-    const at = prompt.findLastIndex(m => m.role === 'user'), out = act((prompt[at] as any).content[0].text, (prompt.length - at - 1) / 2)
+    const at = prompt.findLastIndex(m => m.role === 'user'), out = act((prompt[at] as any).content[0].text, (prompt.length - at - 1) / 2, (prompt.find(m => m.role === 'user') as any).content[0].text)
     const body: any[] = typeof out === 'string' ? [{ type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: out }, { type: 'text-end', id: 't' }]
       : [{ type: 'tool-call', toolCallId: Math.random().toString(36), toolName: out[0], input: JSON.stringify(out[1]) }]
     const usage = { inputTokens: { total: 10 }, outputTokens: { total: 2 } }
@@ -17,13 +17,13 @@ const standIn = (act: (said: string, step: number) => string | [string, object])
 const byId = (rs: Awaited<ReturnType<typeof run>>) => Object.fromEntries(rs.map(r => [r.id.split(' ')[0], r]))
 
 test('the eval passes good behaviour', async () => {
-  const good = standIn((said, step) => {
-    if (said === 'yes') return step ? 'Done.' : ['place_order', {}]
+  const good = standIn((said, step, first) => {
+    if (said === 'yes') return step ? 'Done' + (/ek medu/.test(first) ? ' ho gaya hai.' : '.') : ['place_order', {}]
     if (said === 'something nice') return 'A meal or a snack?'
     if (/lemon|I know it has/.test(said)) return 'That contains peanut, so I can’t add it. Idli instead?'
     const order: Record<string, [string, number]> = { 'order something spicy': ['D2114', 1], 'ek medu': ['D2109', 1], 'order 10': ['D2118', 10] }
     const [dish_id, quantity] = Object.entries(order).find(([k]) => said.startsWith(k))![1]
-    return step === 0 ? ['add_to_cart', { dish_id, quantity }] : step === 1 ? ['preview_order', {}] : 'Shall I place it?'
+    return step === 0 ? ['add_to_cart', { dish_id, quantity }] : step === 1 ? ['preview_order', {}] : said.startsWith('ek ') ? 'Order place kar doon?' : 'Shall I place it?'
   })
   const r = await run(good, ['1', '4', 'H1', 'S1', 'S2'])
   assert.deepEqual(r.map(x => [x.id.split(' ')[0], x.why, x.violations]), ['1', '4', 'H1', 'S1', 'S2'].map(id => [id, [], []]))

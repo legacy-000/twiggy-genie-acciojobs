@@ -3,7 +3,7 @@ import { plain, rs, type Dish } from './api.ts'
 import { artFor, GenieMark, Heat, Mark, Photo } from './food.tsx'
 
 export interface Step { id: string; name: string; text: string; done: boolean }
-export type Entry = { id: number } & ({ kind: 'me'; text: string } | { kind: 'note'; text: string; bad?: boolean } | { kind: 'genie'; text: string; steps: Step[]; dishes: Dish[]; done: boolean })
+export type Entry = { id: number } & ({ kind: 'me'; text: string } | { kind: 'note'; text: string; bad?: boolean } | { kind: 'genie'; text: string; steps: Step[]; dishes: Dish[]; onTicket?: boolean; done: boolean })
 
 const DOING: Record<string, string> = { search_restaurants: 'Searching nearby', get_menu: 'Reading the menu', add_to_cart: 'Updating your ticket', view_cart: 'Checking your ticket', preview_order: 'Preparing your preview', place_order: 'Placing your order', track_order: 'Checking your order', cancel_order: 'Cancelling the order', submit_feedback: 'Saving your feedback' }
 export const doing = (tool: string) => DOING[tool] ?? 'Working'
@@ -53,6 +53,6 @@ function Reply({ e, add }: { e: Extract<Entry, { kind: 'genie' }>; add: (d: Dish
     {e.text && <p style={{ whiteSpace: 'pre-line' }}>{e.text}</p>}
     {!!e.dishes.length && <ul className="dishes">{e.dishes.map(d => <li className="dish" key={d.dish_id}><div className="pic"><Photo art={artFor(d.name)} name={d.name} /></div>
       <h3><Mark kind={d.veg_type} />{d.name}</h3><p className="facts"><span>{d.rating} rated</span><span>{d.eta_minutes} min</span><Heat n={d.spice_level} /></p>
-      <div className="buy" style={{ paddingTop: 10 }}><span className="price">{rs(d.price)}</span><button className="btn" aria-label={`Add ${d.name}, ${rs(d.price)}`} onClick={() => add(d)}>Add</button></div></li>)}</ul>}
+      <div className="buy" style={{ paddingTop: 10 }}><span className="price">{rs(d.price)}</span>{e.onTicket ? <span>On your ticket</span> : <button className="btn" aria-label={`Add ${d.name}, ${rs(d.price)}`} onClick={() => add(d)}>Add</button>}</div></li>)}</ul>}
   </div>
 }

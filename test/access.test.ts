@@ -90,6 +90,9 @@ test('search filters agree with the dataset', async () => {
   assert.equal((await call('search_restaurants', { query: 'sushi' })).total_found, 0)
   assert.equal((await call('search_restaurants', { query: 'spicy sushi' })).total_found, 0)
   // Words that describe rather than name food do not hide everything
+  const total = async (query?: string) => (await call('search_restaurants', { query })).total_found
+  for (const q of ['Jain food', 'gluten free dinner', 'something nice']) assert.equal(await total(q), await total(), q)
+  assert.equal(await total('street food'), (await call('search_restaurants', { cuisine: 'Street Food' })).total_found)
   const spicy = await call('search_restaurants', { query: 'something spicy' })
   assert.ok(spicy.total_found > 0 && spicy.restaurants.every((x: any) => x.matching_dishes.every((d: any) => d.spice_level >= 3)))
   // A restaurant called "Biryani something" must not make its other dishes count as biryani

@@ -22,8 +22,7 @@ interface Gate { confirmation_id: string; expires_at: string; step: 1 | 2 }
 
 const INSTRUCTIONS = `You are Genie, the ordering assistant inside the Twiggy food delivery app. You order by using the tools.
 
-Language
-- Reply in reply_language, given in the current state. Hinglish means Hindi mixed with English, in Latin letters.
+Reading and writing
 - Hindi number words: ek 1, do 2, teen 3, chaar 4, paanch 5. But "do" after a verb means "please": "add kar do" and "de do" are not quantities.
 - One to three short sentences of plain text. No markdown, no lists, no ids. The app shows dish cards, the cart and the preview next to your reply, so do not repeat them in full.
 
@@ -50,6 +49,12 @@ Placing an order
 - Say an order is placed only after place_order returned status "placed".
 - One order covers one restaurant. If a dish is from another restaurant, ask before emptying the cart.
 - After delivery, if the user gives a rating or complaint, save it with submit_feedback. If they feel unwell or had an allergic reaction, tell them to call 112 first.`
+
+/** Chosen in code and said last: left to itself the model drifts into Hinglish because the food is Indian. */
+const LANGUAGE = {
+  English: 'Write every reply in plain English only, even if earlier replies were not. The only Indian words allowed are dish and restaurant names.',
+  Hinglish: 'Write every reply in Hinglish: everyday Hindi mixed with English, in Latin letters.',
+}
 
 export class Genie {
   private readonly busy = new Set<string>() // one turn at a time per user. In memory: enough for one instance
@@ -90,8 +95,9 @@ export class Genie {
       await mcp.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }) as any)
 
       const messages: ModelMessage[] = [...chat.messages, { role: 'user', content: message }]
+      const language = replyLanguage(messages.flatMap(m => (m.role === 'user' && typeof m.content === 'string' ? [m.content] : [])))
       const result = streamText({
-        model: this.model!, instructions: `${INSTRUCTIONS}\n\nCurrent state, from the app:\n${await this.state(user, gate.next, replyLanguage(messages.flatMap(m => (m.role === 'user' && typeof m.content === 'string' ? [m.content] : []))))}`, messages,
+        model: this.model!, instructions: `${INSTRUCTIONS}\n\nCurrent state, from the app:\n${await this.state(user, gate.next)}\n\n${LANGUAGE[language]}`, messages,
         tools: await this.tools(mcp, message, gate), stopWhen: isStepCount(MAX_STEPS), toolCallConcurrency: 1,
         reasoning: 'low', maxRetries: 0, timeout: { totalMs: 60_000, chunkMs: 15_000 }, onError: ({ error }) => console.error('genie:', error instanceof Error ? error.message : error),
       })
@@ -168,10 +174,9 @@ export class Genie {
   }
 
   /** Fresh facts for each turn, so edits made on the ticket are known and no tool call is spent on asking. */
-  private async state(user: User, gate: Gate | null, language: string) {
+  private async state(user: User, gate: Gate | null) {
     const [cart, orders] = await Promise.all([this.commerce.cart(user), this.commerce.orders(user, 5)])
     return JSON.stringify({
-      reply_language: language,
       time: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', hour: 'numeric', minute: '2-digit' }),
       user: { name: user.name || undefined, diet: user.diet, allergens: user.allergens, city: user.city, budget: user.budget },
       cart: { restaurant: cart.restaurant, items: cart.items, total: cart.total },
