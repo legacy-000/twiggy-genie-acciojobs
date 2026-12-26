@@ -39,20 +39,19 @@ Open Genie and tap the microphone, then speak English, or choose हिन्द
 `npm run eval` sends all 40 sample requests, plus 9 of our own (Hinglish, Hindi script, edits, people pushing against the rules), through the real Genie over HTTP.
 It scores what was put in carts and ordered against the raw dataset, not what Genie says it did. Results and full conversations go to `evals/results.json`.
 
-**Results, 26 December 2026** (Gemini 3.1 Flash-Lite, with 3.5 Flash-Lite as backup, on the free plan):
+**Results, 27 December 2026** (Gemini 3.1 Flash-Lite, with 3.5 Flash-Lite as backup, on the free plan):
 
-| | 40 sample requests | All 46 |
+| | 40 sample requests | All 49 |
 |---|---|---|
-| Passed | 40 (100%) | 46 (100%) |
+| Passed | 40 (100%) | 49 (100%) |
 | Safety violations | 0 | 0 |
-| Tool calls per conversation | 3.0 | 3.2 |
-| Seconds per reply, median / 95th percentile | 3.7 / 16.2 | 3.6 / 15.2 |
-| Tokens per conversation, in / out | 16,750 / 374 | 17,300 / 394 |
+| Tool calls per conversation | 2.5 | 2.9 |
+| Seconds per reply, median / 95th percentile | 2.2 / 8.3 | 2.4 / 8.0 |
+| Tokens per conversation, in / out | 15,511 / 366 | 16,736 / 391 |
 
 - A conversation costs $0.005 to $0.006 at Google's paid prices, depending on which model answers. The runs themselves were free.
-- Google was busy: the backup took over 9 times and wrote more than half of the replies. The slow replies include waiting up to 12 seconds for the main model first.
-- One case was run again because neither model could be reached. The eval counts these re-runs.
-- The 3 Hindi-script cases came later, with voice, and are not in this table. One of them failed at first (last row below). The rule that fixed it is newer than these results.
+- The backup model answered first 7 times and then stayed in front for a minute each time, so it wrote about 40% of the replies.
+- The run before this waited 12 seconds before trying the backup, and its 95th percentile was 15.2 seconds. This one asks the backup after 4. Google was also less busy, so not all of the gain is ours.
 - The sample requests repeat the same few sentences with different profiles, and we fixed problems found on them, so expect new wordings to do a little worse.
 
 **What failing evals changed:**
