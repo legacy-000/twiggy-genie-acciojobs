@@ -20,7 +20,7 @@ export function isClearYes(text: string): boolean {
 }
 
 /** Everyday Hindi words that are not also English ones. */
-const HINDI = /[\u0900-\u097F]|\b(hai|hain|kar|karo|kardo|chahiye|chaahiye|mujhe|mera|meri|mere|kya|kahan|kaha|kitna|kitne|kitni|nahi|nahin|haan|aur|ek|teen|chaar|paanch|wala|wali|teekha|theek|thik|bas|bhai|yaar|batao|dikhao|hatao|kuch|khana|meetha|bhi|lekin|abhi|jaldi|sasta|mangwa|mangao|bhej)\b/iu
+const HINDI = /[\u0900-\u097F]|\b(hai|hain|kar|karo|kardo|chahiye|chaahiye|mujhe|mera|meri|mere|kya|kahan|kaha|kitna|kitne|kitni|nahi|nahin|haan|aur|ek|teen|chaar|paanch|wala|wali|teekha|theek|thik|bas|bhai|yaar|batao|dikhao|hatao|kuch|khana|meetha|bhi|lekin|abhi|jaldi|sasta|mangwa|mangao|bhej|gaya|gayi|jayega|jayenge|hoga|karna|kiya)\b/iu
 /** Follows the latest message that is long enough to tell; "yes" or "ok" keeps the language already in use. */
 export function replyLanguage(messages: string[]): 'English' | 'Hinglish' {
   const last = messages.findLast(m => HINDI.test(m) || m.trim().split(/\s+/).length > 2)

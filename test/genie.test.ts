@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import { simulateReadableStream, streamText } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { asksToCancel, isClearYes, replyLanguage } from '../src/consent.ts'
-import { withBackup } from '../src/model.ts'
+import { restFor, withBackup } from '../src/model.ts'
 import { startServer, type Server } from './helpers.ts'
 
 // A scripted stand-in for the AI. Each entry is one step: a reply, or tool calls. It can be told to misbehave.
@@ -159,6 +159,25 @@ test('a third model covers when both others have run out, and says who it is', a
   const start = Date.now(), r = streamText({ model: withBackup(withBackup(spent('a'), spent('b')), third), prompt: 'hi' })
   assert.equal((await r.response).modelId, 'third')
   assert.ok(Date.now() - start < 1000) // refusals are not waited out
+})
+
+test('a model that says its limit is used up is left alone for as long as that takes', async () => {
+  const daily = new Error('Quota exceeded: requests per day limit exceeded. Please retry in 1h40m31.6s.'), minute = new Error('Requests per minute limit exceeded. Please retry in 16.3s.')
+  assert.equal(restFor(daily, 1000), 3_600_000)
+  assert.equal(restFor(minute, 1000), 16_300)
+  assert.equal(restFor(minute, 60_000), 60_000)
+  assert.equal(restFor(new Error('503'), 1000), 1000)
+
+  const answer = async () => ({ stream: simulateReadableStream({ chunks: [] }) })
+  for (const [error, asked] of [[daily, 1], [new Error('503'), 2]] as const) {
+    const main = new MockLanguageModelV4({ doStream: async () => { throw error } }), both = withBackup(main, new MockLanguageModelV4({ doStream: answer }), { restMs: 20 })
+    await both.doStream({ prompt: [] } as any)
+    await new Promise(r => setTimeout(r, 40))
+    await both.doStream({ prompt: [] } as any)
+    assert.equal(main.doStreamCalls.length, asked)
+  }
+  const day = new MockLanguageModelV4({ doStream: async () => { throw daily } }), short = new MockLanguageModelV4({ doStream: async () => { throw minute } })
+  await assert.rejects(async () => withBackup(day, short).doStream({ prompt: [] } as any), /per minute/)
 })
 
 test('AI failures are explained, change nothing, and do not block the next message', async () => {

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 const at = f => fileURLToPath(new URL(`../${f}`, import.meta.url))
 const { stdin, stdout } = process
 const [name, company, test] = process.argv[2] === 'nvidia'
-  ? ['NVIDIA_API_KEY', 'NVIDIA', key => fetch('https://integrate.api.nvidia.com/v1/chat/completions', { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen/qwen4-35b-a3b', max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }) })]
+  ? ['NVIDIA_API_KEY', 'NVIDIA', key => fetch('https://integrate.api.nvidia.com/v1/chat/completions', { method: 'POST', signal: AbortSignal.timeout(20_000), headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'nvidia/nemotron-3.5-lightning-30b-a3b', max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }) })]
   : ['GEMINI_API_KEY', 'Google', key => fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': key } })]
 if (!stdin.isTTY) { console.log('Run this in a terminal.'); process.exit(1) }
 stdout.write(`\nPaste your new ${name === 'NVIDIA_API_KEY' ? 'NVIDIA' : 'Gemini'} key here (right-click or Ctrl+V), then press Enter: `)

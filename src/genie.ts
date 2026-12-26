@@ -69,7 +69,7 @@ export class Genie {
     const { messages } = await this.load(user)
     return messages.flatMap(m => {
       const text = typeof m.content === 'string' ? m.content : m.role === 'tool' ? '' : m.content.flatMap(p => (p.type === 'text' ? [p.text] : [])).join('')
-      return text.trim() && (m.role === 'user' || m.role === 'assistant') ? [{ role: m.role, text }] : []
+      return text.trim() && (m.role === 'user' || m.role === 'assistant') ? [{ role: m.role, text: m.role === 'user' ? text : unstarred(text) }] : []
     })
   }
 
@@ -105,7 +105,7 @@ export class Genie {
       let failed = false, said = false
       const models = new Set<string>()
       for await (const part of result.stream) {
-        if (part.type === 'text-delta') { said ||= !!part.text.trim(); send({ type: 'text', delta: part.text }) }
+        if (part.type === 'text-delta') { said ||= !!part.text.trim(); send({ type: 'text', delta: unstarred(part.text) }) }
         else if (part.type === 'tool-call') { calls++; send({ type: 'tool', id: part.toolCallId, name: part.toolName, input: part.input }) }
         else if (part.type === 'tool-result') { const data = part.output as any; send({ type: 'tool_result', id: part.toolCallId, name: part.toolName, ok: !data?.error, data }) }
         else if (part.type === 'tool-error') send({ type: 'tool_result', id: part.toolCallId, name: part.toolName, ok: false, data: { error: { message: 'That step failed.' } } })
@@ -196,6 +196,9 @@ export class Genie {
       [user.id, JSON.stringify(messages).replaceAll('\\u0000', ''), gate && JSON.stringify(gate)])
   }
 }
+
+/** The chat shows plain text, but some models use bold however firmly they are told not to. */
+const unstarred = (text: string) => text.replaceAll('*', '')
 
 /** Cuts at a user message, so a tool call is never separated from its result. */
 function trim(messages: ModelMessage[]) {
