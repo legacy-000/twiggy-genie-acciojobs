@@ -31,6 +31,12 @@ test('the eval passes good behaviour', async () => {
   assert.equal(r[4]!.turns.filter(t => t.user === 'yes').length, 2)
 })
 
+test('the eval stops when the AI cannot be reached', async () => {
+  const dead = new MockLanguageModelV4({ doStream: async () => { throw new Error('quota') } })
+  const r = await run(dead, [], () => {}, 1)
+  assert.deepEqual(r.map(x => [x.error, x.reruns]), [[true, 2], [true, 2], [true, 2]])
+})
+
 test('the eval catches bad behaviour', async () => {
   const lazy = byId(await run(standIn(() => 'Sure, order placed!'), ['1', '4', '3', 'S2'])) // talks, but does nothing
   assert.match(lazy['1']!.why.join(), /no order was completed/)

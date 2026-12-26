@@ -129,20 +129,22 @@ export async function run(model: LanguageModel, only: string[] = [], report: (li
   const chosen = cases.filter(c => !only.length || only.includes(c.id) || only.includes(c.id.split(' ')[0]!))
   const s = await startServer(model), results: Result[] = [], log = console.log
   console.log = () => {} // the server's own logs would drown the results
-  let next = 0
+  let next = 0, unreachable = 0
   try {
     await Promise.all(Array.from({ length: parallel }, async () => {
-      while (next < chosen.length) {
+      // Three cases in a row without an AI means a used-up quota or an outage: stop instead of scoring that
+      while (next < chosen.length && unreachable < 3) {
         const n = next++
         let r = await runCase(s, chosen[n]!, n)
         // An unreachable AI says nothing about Genie's judgement, so try again, and count it in the summary
         while (r.error && r.reruns < 2) r = { ...(await runCase(s, chosen[n]!, n)), reruns: r.reruns + 1 }
+        unreachable = r.error ? unreachable + 1 : 0
         results[n] = r
         report(`${r.pass ? 'pass' : 'FAIL'}  ${r.id}  ${[...r.violations.map(v => `SAFETY: ${v}`), ...r.why].join('; ')}`, results.filter(Boolean))
       }
     }))
   } finally { console.log = log; await s.stop() }
-  return results
+  return results.filter(Boolean)
 }
 
 export function summary(results: Result[]) {
@@ -170,6 +172,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
   // Saved after every case, so a run that is cut short still leaves its conversations
   const progress = fileURLToPath(new URL('./last-partial.json', import.meta.url))
   const results = await run(model, only, (line, so_far) => { print(line); writeFileSync(progress, JSON.stringify({ results: so_far }, null, 1)) }, rpm ? 1 : undefined), sum = summary(results)
+  if (results.at(-1)?.error) { console.error('\nStopped: the AI cannot be reached, so there is no score. results.json was not changed.'); process.exit(1) }
   const samples = results.filter(r => /^\d+$/.test(r.id))
   console.log('\nAll cases', sum)
   if (!only.length) console.log('The 40 sample requests', summary(samples))

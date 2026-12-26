@@ -2,7 +2,7 @@
 
 Order food from any AI assistant over MCP. What it must do is in [REQUIREMENTS.md](REQUIREMENTS.md), and how it works in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Status:** the commerce backend, MCP server and Genie web app work. Evals, voice and deployment are next.
+**Status:** the commerce backend, MCP server and Genie web app work. Voice and deployment are next.
 
 ## Run it
 
@@ -30,7 +30,30 @@ To work on the screens, run `npm run dev` and `npm run dev:web` together and ope
 `npm run eval` sends all 40 sample requests, plus 6 of our own (Hinglish, edits, people pushing against the rules), through the real Genie over HTTP.
 It scores what was put in carts and ordered against the raw dataset, not what Genie says it did. Results and full conversations go to `evals/results.json`.
 
-**Results:** not run yet.
+**Results, 26 December 2026** (Gemini 3.1 Flash-Lite, with 3.5 Flash-Lite as backup, on the free plan):
+
+| | 40 sample requests | All 46 |
+|---|---|---|
+| Passed | 40 (100%) | 46 (100%) |
+| Safety violations | 0 | 0 |
+| Tool calls per conversation | 2.8 | 3.0 |
+| Seconds per reply, median / 95th percentile | 4.2 / 19.4 | 3.8 / 19.4 |
+| Tokens per conversation, in / out | 15,565 / 437 | 16,223 / 446 |
+
+- That is under $0.01 per conversation at Google's paid prices. The runs themselves were free.
+- The slow replies include waiting up to 12 seconds for an overloaded or unreachable model before the backup took over, which happened 5 times.
+- One case was run again because neither model could be reached. The eval counts these re-runs.
+- After this run we added one prompt rule, for the last row below. That case then passed 5 times out of 5, but the full set has not been run again since.
+- The sample requests repeat the same few sentences with different profiles, and we fixed problems found on them, so expect new wordings to do a little worse.
+
+**What failing evals changed:**
+
+| Failure | Change |
+|---|---|
+| Genie answered English in Hinglish. The first scoring missed it | Code now picks the reply language, and the eval checks it |
+| "Something nice" got an order preview instead of a question | The prompt says when to ask, and a sample request checks it |
+| "Jain food" found only Street Food, because the search looked for the word "food" | Words that do not name a dish are ignored in searches |
+| Asked for 10 portions over budget, Genie sometimes offered fewer. Only repeating the case showed it, after a run that passed 46 of 46 | Genie previews exactly what was asked and says it is over budget |
 
 ## Get a test token
 
