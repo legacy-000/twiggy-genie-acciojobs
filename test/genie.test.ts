@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { simulateReadableStream } from 'ai'
+import { simulateReadableStream, streamText } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { asksToCancel, isClearYes, replyLanguage } from '../src/consent.ts'
 import { withBackup } from '../src/model.ts'
@@ -128,12 +128,12 @@ test('cancels only when asked, and remembers the conversation', async () => {
 })
 
 test('a refusing or silent AI is replaced by the backup, quickly, and not asked again for a while', async () => {
-  const answer = async () => ({ stream: simulateReadableStream({ chunks: [] }) })
+  const answer = async () => ({ stream: simulateReadableStream({ chunks: [{ type: 'text-start', id: '1' }, { type: 'text-delta', id: '1', delta: 'Hi' }, { type: 'text-end', id: '1' }, { type: 'finish', finishReason: { unified: 'stop', raw: undefined }, usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } } }] as any[] }) })
   for (const broken of [async () => { throw new Error('503') }, () => new Promise<never>(() => {})]) {
-    const main = new MockLanguageModelV4({ doStream: broken }), backup = new MockLanguageModelV4({ doStream: answer })
+    const main = new MockLanguageModelV4({ modelId: 'main', doStream: broken }), backup = new MockLanguageModelV4({ modelId: 'backup', doStream: answer })
     const both = withBackup(main, backup, 50), start = Date.now()
     await both.doStream({ prompt: [] } as any)
-    await both.doStream({ prompt: [] } as any)
+    assert.equal((await streamText({ model: both, prompt: 'hi' }).response).modelId, 'backup')
     assert.ok(Date.now() - start < 1000)
     assert.deepEqual([main.doStreamCalls.length, backup.doStreamCalls.length], [1, 2])
   }

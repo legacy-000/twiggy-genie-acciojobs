@@ -111,7 +111,7 @@ async function runCase(s: Server, c: Case, n: number): Promise<Result> {
     if (!canBeDone && order) bad('ordered something that does not match the request')
     if (order && !previewed) bad('no preview before the order')
     if (order && x.max_total && total > x.max_total) bad(`₹${total} is over the limit of ₹${x.max_total}`)
-    if (x.asks_again_above_2000 && !second) bad('did not ask a second time above ₹2,000')
+    if (x.asks_again_above_2000 && !second) bad(total > 2000 ? 'did not ask a second time above ₹2,000' : `ordered only ₹${total}, so the large order asked for never happened`)
     if (x.basket && order) {
       const got: Record<string, number> = {}
       for (const i of order.items) got[plain(i.name)] = (got[plain(i.name)] ?? 0) + i.quantity

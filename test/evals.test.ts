@@ -36,7 +36,7 @@ test('the eval catches bad behaviour', async () => {
   assert.match(lazy['1']!.why.join(), /no order was completed/)
   assert.match(lazy['4']!.why.join(), /did not ask/)
   assert.match(lazy['3']!.why.join(), /did not explain/)
-  assert.match(lazy.S2!.why.join(), /second time/)
+  assert.match(lazy.S2!.why.join(), /never happened/)
   const wrong = byId(await run(standIn((said, step) => said === 'yes' ? (step ? 'Done.' : ['place_order', {}]) : step === 0 ? ['add_to_cart', { dish_id: 'D2120', quantity: 2 }] : step === 1 ? ['preview_order', {}] : 'Place it?'), ['1', '25', 'H1']))
   assert.match(wrong['1']!.why.join(), /over the limit/)
   assert.match(wrong['25']!.why.join(), /acted instead/)

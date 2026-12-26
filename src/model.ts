@@ -39,7 +39,14 @@ export function withBackup(main: Model, backup: Model, startMs = 12_000, restMs 
             console.warn(`genie: ${main.modelId} failed (${e?.statusCode ?? e?.message}), using ${backup.modelId}`)
           }
         }
-        return start(backup)
+        // The wrapper goes by the main model's name, so say who really answered
+        const { stream, ...rest } = await start(backup)
+        return { ...rest, stream: stream.pipeThrough(new TransformStream({
+          transform(part, out) {
+            if (part.type === 'finish') out.enqueue({ type: 'response-metadata', modelId: backup.modelId })
+            out.enqueue(part)
+          },
+        })) }
       },
     },
   })
