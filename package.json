@@ -13,6 +13,7 @@
     "start": "tsx src/index.ts",
     "test": "node --import tsx --test \"test/*.test.ts\"",
     "test:postgres": "node --import tsx --test --test-concurrency=1 \"test/*.test.ts\"",
+    "eval": "tsx evals/run.ts",
     "typecheck": "tsc --noEmit && tsc -p web"
   },
   "dependencies": {

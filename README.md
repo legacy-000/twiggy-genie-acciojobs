@@ -15,7 +15,7 @@ npm start
 npm test
 ```
 
-Open http://localhost:3000. For Genie's chat, copy `.env.example` to `.env` and set `GEMINI_API_KEY`. Without it, browsing, the cart and ordering still work.
+Open http://localhost:3000. For Genie's chat, run `node scripts/save-key.mjs` and paste a Gemini key. Without it, browsing, the cart and ordering still work.
 To work on the screens, run `npm run dev` and `npm run dev:web` together and open http://localhost:5173.
 
 ## How Genie stays safe
@@ -23,6 +23,13 @@ To work on the screens, run `npm run dev` and `npm run dev:web` together and ope
 - Genie is a client of the same `/mcp` server as any other assistant, with a token that lasts one reply.
 - The AI never sees a `confirmation_id`. `src/genie.ts` holds it, and only uses it when the preview was shown before the user's message and `src/consent.ts` reads that message as a clear yes. "Yes but make it two" is not one.
 - Any model works: Gemini by default, or an OpenAI-compatible service through `GENIE_BASE_URL`.
+
+## Evals
+
+`npm run eval` sends all 40 sample requests, plus 6 of our own (Hinglish, edits, people pushing against the rules), through the real Genie over HTTP.
+It scores what was put in carts and ordered against the raw dataset, not what Genie says it did. Results and full conversations go to `evals/results.json`.
+
+**Results:** not run yet.
 
 ## Get a test token
 
