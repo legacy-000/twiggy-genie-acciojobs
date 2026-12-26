@@ -399,3 +399,11 @@ dialog header .btn{margin:0}
   .gate .pitch{padding:150px 20px 0}.gate .pitch h1{font-size:48px}.gate .pitch p{font-size:19px}
   .gate form{padding:26px 20px 40px}
 }
+.vtop{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.tongue{display:flex;gap:4px}
+.tongue button{min-height:44px;padding:4px 14px;border:1px solid transparent;border-radius:22px;background:none;color:inherit}
+.tongue button[aria-pressed=true]{border-color:var(--accent)}
+.voice .hintcap{opacity:.72;font-weight:500}
+.voice .fine{font-size:15px;line-height:1.35;opacity:.75;margin:0}
+.chat .foot .voice{grid-template-rows:auto minmax(0,1fr) auto auto auto}
+.round:disabled{opacity:.45}

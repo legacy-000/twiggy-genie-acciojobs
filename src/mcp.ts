@@ -95,7 +95,7 @@ export function createMcpServer(commerce: Commerce, user: User): McpServer {
     {
       dish_id: dishId,
       quantity: z.number().int().min(0).max(MAX_QUANTITY).default(1),
-      mode: z.enum(['add', 'set']).default('add').describe('"add" puts this many more in the cart. "set" makes the quantity exactly this, and 0 removes the dish.'),
+      mode: z.enum(['add', 'set']).default('add').describe('"add" puts this many more in the cart, as in "one more". "set" makes the quantity exactly this, as in "make it two", and 0 removes the dish.'),
       replace_cart: z.boolean().default(false).describe('Empty a cart from a different restaurant first'),
     }, Cart, write, args => commerce.addToCart(user, args))
 

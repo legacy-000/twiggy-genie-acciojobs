@@ -46,9 +46,9 @@ async function person(profile: object = {}) {
 const preview: Step[] = [[['add_to_cart', { dish_id: DOSA }], ['preview_order']], 'Shall I place it?']
 
 test('what counts as a clear yes', () => {
-  for (const yes of ['yes', 'Yes!', 'yesss', 'yep, place it', 'ok', 'sure, go ahead', 'haan', 'haan kar do', 'ji haan order kar do', 'place the order', 'yes please order it now', 'confirm', 'theek hai', 'do it', 'हाँ कर दो', 'हां जी', 'ठीक है'])
+  for (const yes of ['yes', 'Yes!', 'yesss', 'yep, place it', 'ok', 'sure, go ahead', 'haan', 'haan kar do', 'ji haan order kar do', 'place the order', 'yes please order it now', 'confirm', 'theek hai', 'do it', 'हाँ कर दो', 'हां जी', 'ठीक है', 'हाँ प्लेस कर दो', 'ऑर्डर प्लेस कर दीजिए', 'हां ऑर्डर दे दो', 'जी हाँ बिलकुल', 'येस प्लीज'])
     assert.equal(isClearYes(yes), true, yes)
-  for (const no of ['', 'no', 'nahi', 'hmm', 'maybe', 'yes but make it two', 'yes, two', 'haan do', 'ek aur', 'ok wait', 'yes?', 'is it spicy', 'ok how spicy is it', "don't place it", 'do not place the order', 'place', 'order', 'please', 'haan lekin kam teekha', 'yes and add a coke', 'नहीं', 'हाँ लेकिन', 'yes 2', 'shayad', 'the order', 'not ok', 'cancel', 'do order'])
+  for (const no of ['', 'no', 'nahi', 'hmm', 'maybe', 'yes but make it two', 'yes, two', 'haan do', 'ek aur', 'ok wait', 'yes?', 'is it spicy', 'ok how spicy is it', "don't place it", 'do not place the order', 'place', 'order', 'please', 'haan lekin kam teekha', 'yes and add a coke', 'नहीं', 'हाँ लेकिन', 'हाँ दो', 'दो', 'हाँ दो कर दो', 'हाँ मत करो', 'रुको', 'yes 2', 'shayad', 'the order', 'not ok', 'cancel', 'do order'])
     assert.equal(isClearYes(no), false, no)
   assert.ok(asksToCancel('please cancel it') && asksToCancel('order radd kar do') && !asksToCancel('where is it'))
 })

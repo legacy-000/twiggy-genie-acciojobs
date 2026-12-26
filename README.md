@@ -2,7 +2,7 @@
 
 Order food from any AI assistant over MCP. What it must do is in [REQUIREMENTS.md](REQUIREMENTS.md), and how it works in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Status:** the commerce backend, MCP server and Genie web app work. Voice and deployment are next.
+**Status:** the commerce backend, MCP server and Genie web app work, and you can order by voice. Deployment is next.
 
 ## Run it
 
@@ -25,9 +25,18 @@ To work on the screens, run `npm run dev` and `npm run dev:web` together and ope
 - If the main model is overloaded or does not start answering within 12 seconds, a backup model takes over that step (`src/model.ts`).
 - Any model works: Gemini by default, or an OpenAI-compatible service through `GENIE_BASE_URL`.
 
+## Voice
+
+Open Genie and tap the microphone, then speak English, or choose हिन्दी for Hindi and Hinglish. Genie answers aloud, then listens again until the order is placed.
+
+- It works in Chrome, Edge and Safari, and needs a microphone and HTTPS (or localhost). Other browsers do not show the microphone button. Typing always works.
+- The browser does the listening and speaking, so there is no extra key or cost. It may send the sound to its maker to turn it into text. Our server only gets the text.
+- Speech goes through the same chat as typing, so the same checks apply. If the browser is less than 50% sure of what it heard, Genie asks again and sends nothing.
+- Before asking for a yes, the app says the total and which allergies were checked. Those come from code, not from the AI.
+
 ## Evals
 
-`npm run eval` sends all 40 sample requests, plus 6 of our own (Hinglish, edits, people pushing against the rules), through the real Genie over HTTP.
+`npm run eval` sends all 40 sample requests, plus 9 of our own (Hinglish, Hindi script, edits, people pushing against the rules), through the real Genie over HTTP.
 It scores what was put in carts and ordered against the raw dataset, not what Genie says it did. Results and full conversations go to `evals/results.json`.
 
 **Results, 26 December 2026** (Gemini 3.1 Flash-Lite, with 3.5 Flash-Lite as backup, on the free plan):
@@ -43,6 +52,7 @@ It scores what was put in carts and ordered against the raw dataset, not what Ge
 - A conversation costs $0.005 to $0.006 at Google's paid prices, depending on which model answers. The runs themselves were free.
 - Google was busy: the backup took over 9 times and wrote more than half of the replies. The slow replies include waiting up to 12 seconds for the main model first.
 - One case was run again because neither model could be reached. The eval counts these re-runs.
+- The 3 Hindi-script cases came later, with voice, and are not in this table. One of them failed at first (last row below). The rule that fixed it is newer than these results.
 - The sample requests repeat the same few sentences with different profiles, and we fixed problems found on them, so expect new wordings to do a little worse.
 
 **What failing evals changed:**
@@ -53,6 +63,7 @@ It scores what was put in carts and ordered against the raw dataset, not what Ge
 | "Something nice" got an order preview instead of a question | The prompt says when to ask, and a sample request checks it |
 | "Jain food" found only Street Food, because the search looked for the word "food" | Words that do not name a dish are ignored in searches |
 | Asked for 10 portions over budget, Genie sometimes offered fewer. Only repeating the case showed it, after a run that passed 46 of 46 | Genie previews exactly what was asked and says it is over budget |
+| "हाँ दो कर दो" ("yes, make it two") added two more, making three | The prompt and the MCP tool description now say that "make it two" sets the total |
 
 ## Get a test token
 

@@ -6,6 +6,7 @@ import { Chat, did, doing, type Entry } from './Chat.tsx'
 import { Credits, GenieMark, Heat, Mark } from './food.tsx'
 import { Home } from './Home.tsx'
 import { stepName, Ticket } from './Ticket.tsx'
+import type { Said, Talk } from './Voice.tsx'
 import './style.css'
 
 const small = () => matchMedia('(max-width:820px)').matches
@@ -96,8 +97,10 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
   const cancel = () => work(async () => { setOrder(await api<Order>('POST', `/api/orders/${order!.order_id}/cancel`, {})); note('Order cancelled.') })
   const restart = () => { setOrder(undefined); setTicketOpen(false); void work(async () => setCart(await api<Cart>('GET', '/api/cart'))) }
 
-  const send = async (message: string) => {
+  /** Voice listens in through onText and the returned summary. */
+  const send: Talk = async (message, onText) => {
     if (talking || busy) return
+    const result: Said = { text: '', failed: false, placed: false }
     setTalking(true)
     const id = next.current++
     setEntries(x => [...x, { id: next.current++, kind: 'me', text: message }, { id, kind: 'genie', text: '', steps: [], dishes: [], done: false }])
@@ -107,9 +110,9 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
     let text = ''
     try {
       await chat(message, e => {
-        if (e.type === 'text') { text += e.delta; edit(() => ({ text })) }
+        if (e.type === 'text') { text += e.delta; edit(() => ({ text })); onText?.(e.delta) }
         else if (e.type === 'tool') edit(x => ({ steps: [...x.steps, { id: e.id, name: e.name, text: doing(e.name), done: false }] }))
-        else if (e.type === 'error') note(e.message, true)
+        else if (e.type === 'error') { result.failed = true; onText?.(`${text ? ' ' : ''}${e.message}`); result.text = e.message; note(e.message, true) }
         else if (e.type === 'tool_result') {
           edit(x => ({ steps: x.steps.map(s => (s.id === e.id ? { ...s, text: did(e.name, e.ok, e.data), done: true } : s)) }))
           if (!e.ok) return
@@ -117,13 +120,13 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
           if (e.name === 'search_restaurants') seen.push(...d.restaurants.flatMap((r: any) => r.matching_dishes))
           if (e.name === 'get_menu') seen.push(...d.dishes)
           if (e.name === 'add_to_cart' || e.name === 'preview_order') onTicket = d.items.length ? d.items.map((i: any) => i.dish_id) : undefined
-          if (e.name === 'add_to_cart') { setCart(d); setPreview(undefined); setOrder(undefined); showTicket() }
-          if (e.name === 'preview_order') { setCart(d); setPreview(d); setOrder(undefined); showTicket() }
-          if (e.name === 'place_order') { if (d.order) { placed(d.order); showTicket() } else setPreview(p => p && { ...p, confirmation_id: undefined, second: d.reasons }) }
+          if (e.name === 'add_to_cart') { result.preview = undefined; setCart(d); setPreview(undefined); setOrder(undefined); showTicket() }
+          if (e.name === 'preview_order') { result.preview = d; setCart(d); setPreview(d); setOrder(undefined); showTicket() }
+          if (e.name === 'place_order') { if (d.order) { result.placed = true; placed(d.order); showTicket() } else setPreview(p => p && { ...p, confirmation_id: undefined, second: d.reasons }) }
           if (e.name === 'track_order' || e.name === 'cancel_order') { setOrder(d); setPreview(undefined) }
         }
       })
-    } catch (e) { note(say(e), true) }
+    } catch (e) { result.failed = true; result.text = say(e); onText?.(`${text ? ' ' : ''}${say(e)}`); note(say(e), true) }
     // Once the ticket has changed, only its own dishes: another restaurant's version would show the wrong price
     // Otherwise the dishes Genie actually talks about, one of each kind
     const names = new Set<string>(), said = text.toLowerCase()
@@ -131,6 +134,7 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
     edit(() => ({ dishes, onTicket: !!onTicket, done: true }))
     setTalking(false)
     if (!chatShown.current) setUnread(true)
+    return { ...result, text: result.failed ? result.text : text }
   }
 
   const allergies = user.allergens.map(allergenName), diet = dietName(user.diet)
@@ -145,7 +149,7 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
       {!chatOpen && <><button className={`ask${unread ? ' new' : ''}`} aria-label={unread ? 'Ask Genie, new message' : 'Ask Genie, your food assistant'} onClick={() => { setChatOpen(true); setUnread(false) }}><GenieMark /></button>
         {!entries.length && <button className="hint" onClick={() => setChatOpen(true)}>Tell me what you’re craving</button>}</>}
     </main>
-    {chatOpen && <div style={{ display: 'contents' }} inert={front}><Chat entries={entries} busy={talking || busy} ready={ready} replies={replies} send={send} close={() => setChatOpen(false)} add={d => void add(d)}
+    {chatOpen && <div style={{ display: 'contents' }} inert={front}><Chat entries={entries} busy={talking || busy} ready={ready} replies={replies} waiting={!!preview} allergies={allergies} send={send} close={() => setChatOpen(false)} add={d => void add(d)}
       intro={`Hi${user.name ? ` ${user.name.split(' ')[0]}` : ''}, I’m Genie. Tell me what you feel like eating and I’ll find it${allergies.length ? `, with no ${allergies.join(' or ')}` : ''}.`}
       clear={() => work(async () => { await api('DELETE', '/api/chat'); setEntries([]) })} /></div>}
     <Ticket cart={cart} preview={preview} order={order} isOpen={ticketOpen} setOpen={setTicketOpen} busy={busy || talking} safeNote={checked} review={review} edit={() => setPreview(undefined)}

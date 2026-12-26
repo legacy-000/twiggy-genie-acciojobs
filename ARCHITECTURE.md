@@ -37,6 +37,8 @@ Other assistants hold their own id, so for them the second lock depends on the a
 
 **Planted instructions never arrive.** Eight restaurant descriptions contain text aimed at the AI. Descriptions are never loaded into the catalog. Filtering them would mean guessing every wording.
 
+**Voice is a layer over the chat.** The browser turns speech into text, the text goes to the same `/api/chat`, and the reply is read out sentence by sentence as it arrives. So voice cannot skip a check. It adds two: a guess below 50% confidence is never sent, and the microphone is off while Genie speaks, so it cannot hear itself say "yes". Hindi needed care: "do" means both "please do" and "two", so "हाँ दो" is not a yes.
+
 **Large orders need two yeses.** Above ₹2,000 before discounts, or over budget, the first `place_order` returns a new id instead of an order. An offer cannot bring an order under the limit.
 
 **One transaction per order.** The user's row is locked, the id is checked and used, safety and prices are re-read, and the order is written, or none of it happens. 300 simultaneous calls against two servers made exactly one order per confirmation.
@@ -47,5 +49,6 @@ Other assistants hold their own id, so for them the second lock depends on the a
 
 - Rate limits and the one-reply-at-a-time rule are held in memory, so they apply per server.
 - Addresses typed without coordinates use the city centre for delivery time.
+- Voice depends on the browser's own speech service, and some browsers do not report how sure they are. Then only the yes-check guards against mishearing.
 - The yes-check knows English, Hinglish and common Hindi. An unknown wording is treated as "not yet", so Genie asks again.
 - Assistants connect with a pasted token, not OAuth.

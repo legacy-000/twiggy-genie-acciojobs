@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { plain, rs, type Dish } from './api.ts'
 import { artFor, GenieMark, Heat, Mark, Photo } from './food.tsx'
+import { canListen } from './speech.ts'
+import { Voice, type Talk } from './Voice.tsx'
 
 export interface Step { id: string; name: string; text: string; done: boolean }
 export type Entry = { id: number } & ({ kind: 'me'; text: string } | { kind: 'note'; text: string; bad?: boolean } | { kind: 'genie'; text: string; steps: Step[]; dishes: Dish[]; onTicket?: boolean; done: boolean })
@@ -22,24 +24,26 @@ export function did(tool: string, ok: boolean, d: any): string {
   }
 }
 
-interface Props { entries: Entry[]; busy: boolean; ready: boolean; replies: string[]; intro: string; send: (text: string) => void; close: () => void; clear: () => void; add: (d: Dish) => void }
+interface Props { entries: Entry[]; busy: boolean; ready: boolean; replies: string[]; intro: string; waiting: boolean; allergies: string[]; send: Talk; close: () => void; clear: () => void; add: (d: Dish) => void }
 
-export function Chat({ entries, busy, ready, replies, intro, send, close, clear, add }: Props) {
-  const [text, setText] = useState(''), log = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null)
+export function Chat({ entries, busy, ready, replies, intro, waiting, allergies, send, close, clear, add }: Props) {
+  const [text, setText] = useState(''), log = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), mic = useRef<HTMLButtonElement>(null), [voice, setVoice] = useState(false)
   useEffect(() => { input.current?.focus({ preventScroll: true }) }, [])
   useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [entries])
   return <section className="chat" aria-label="Chat with Genie">
-    <header className="chead"><GenieMark /><div><h2>Genie</h2><p>{ready ? 'Orders only when you say yes' : 'Not connected to an AI yet'}</p></div>
+    <header className="chead" inert={voice}><GenieMark /><div><h2>Genie</h2><p>{ready ? 'Orders only when you say yes' : 'Not connected to an AI yet'}</p></div>
       {!!entries.length && <button className="link" style={{ width: 'auto', borderRadius: 8, padding: '0 8px' }} onClick={clear} disabled={busy}>New chat</button>}
       <button aria-label="Close chat" onClick={close}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button></header>
-    <div className="log" ref={log} tabIndex={0} aria-label="Conversation"><div className="thread" role="log" aria-live="polite">
+    <div className="log" inert={voice} ref={log} tabIndex={0} aria-label="Conversation"><div className="thread" role="log" aria-live="polite">
       <div className="genie"><p>{ready ? intro : 'Genie needs an AI key before it can chat. You can still browse, fill your ticket and order.'}</p></div>
       {entries.map(e => e.kind === 'me' ? <div key={e.id} className="me">{e.text}</div> : e.kind === 'note' ? <div key={e.id} className={`note${e.bad ? ' bad' : ''}`}>{e.text}</div> : <Reply key={e.id} e={e} add={add} />)}
     </div></div>
     <div className="foot">
-      <div className="replies" role="group" aria-label="Suggested replies">{ready && !busy && replies.map(r => <button key={r} onClick={() => send(r)}>{r}</button>)}</div>
-      <form className="bar" autoComplete="off" onSubmit={e => { e.preventDefault(); if (text.trim() && !busy) { send(text.trim()); setText('') } }}>
+      {voice && <Voice talk={send} waiting={waiting} allergies={allergies} close={() => { setVoice(false); setTimeout(() => mic.current?.focus()) }} />}
+      <div className="replies" inert={voice} role="group" aria-label="Suggested replies">{ready && !busy && replies.map(r => <button key={r} onClick={() => void send(r)}>{r}</button>)}</div>
+      <form className="bar" inert={voice} autoComplete="off" onSubmit={e => { e.preventDefault(); if (text.trim() && !busy) { void send(text.trim()); setText('') } }}>
         <label className="sr" htmlFor="say">Message Genie</label><input id="say" ref={input} value={text} onChange={e => setText(e.target.value)} placeholder="Message Genie" maxLength={1000} disabled={!ready} />
+        {canListen() && <button className="round" type="button" ref={mic} aria-label="Order by voice" disabled={busy || !ready} onClick={() => setVoice(true)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
         <button className="btn main send" disabled={busy || !ready}>Send</button></form>
     </div>
   </section>
