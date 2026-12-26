@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { asksToCancel, isClearYes, replyLanguage } from '../src/consent.ts'
+import { withBackup } from '../src/model.ts'
 import { startServer, type Server } from './helpers.ts'
 
 // A scripted stand-in for the AI. Each entry is one step: a reply, or tool calls. It can be told to misbehave.
@@ -124,6 +125,20 @@ test('cancels only when asked, and remembers the conversation', async () => {
   assert.deepEqual(messages.slice(0, 3), [{ role: 'user', text: 'one mysore dosa' }, { role: 'assistant', text: 'Shall I place it?' }, { role: 'user', text: 'yes' }])
   assert.equal((await fetch(s.url + '/api/chat', { method: 'DELETE', headers: p.headers })).status, 204)
   assert.deepEqual((await p.get('/api/chat')).messages, [])
+})
+
+test('a refusing or silent AI is replaced by the backup, quickly, and not asked again for a while', async () => {
+  const answer = async () => ({ stream: simulateReadableStream({ chunks: [] }) })
+  for (const broken of [async () => { throw new Error('503') }, () => new Promise<never>(() => {})]) {
+    const main = new MockLanguageModelV4({ doStream: broken }), backup = new MockLanguageModelV4({ doStream: answer })
+    const both = withBackup(main, backup, 50), start = Date.now()
+    await both.doStream({ prompt: [] } as any)
+    await both.doStream({ prompt: [] } as any)
+    assert.ok(Date.now() - start < 1000)
+    assert.deepEqual([main.doStreamCalls.length, backup.doStreamCalls.length], [1, 2])
+  }
+  const dead = new MockLanguageModelV4({ doStream: () => new Promise<never>(() => {}) })
+  await assert.rejects(async () => withBackup(dead, dead, 50).doStream({ prompt: [] } as any), /did not answer in time/)
 })
 
 test('AI failures are explained, change nothing, and do not block the next message', async () => {

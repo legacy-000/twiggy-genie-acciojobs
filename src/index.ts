@@ -2,7 +2,7 @@ import { createApp } from './app.ts'
 import { Catalog } from './catalog.ts'
 import { Commerce } from './commerce.ts'
 import { openDb } from './db.ts'
-import { modelFromEnv } from './genie.ts'
+import { modelFromEnv } from './model.ts'
 
 try { process.loadEnvFile() } catch { /* no .env file: defaults are fine */ }
 

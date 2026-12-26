@@ -22,6 +22,7 @@ To work on the screens, run `npm run dev` and `npm run dev:web` together and ope
 
 - Genie is a client of the same `/mcp` server as any other assistant, with a token that lasts one reply.
 - The AI never sees a `confirmation_id`. `src/genie.ts` holds it, and only uses it when the preview was shown before the user's message and `src/consent.ts` reads that message as a clear yes. "Yes but make it two" is not one.
+- If the main model is overloaded or does not start answering within 12 seconds, a backup model takes over that step (`src/model.ts`).
 - Any model works: Gemini by default, or an OpenAI-compatible service through `GENIE_BASE_URL`.
 
 ## Evals

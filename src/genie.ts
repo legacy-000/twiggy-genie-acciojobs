@@ -1,5 +1,3 @@
-import { createGoogleGenerativeAI } from '@ai-sdk/google'
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { dynamicTool, isStepCount, jsonSchema, streamText, type LanguageModel, type ModelMessage, type ToolSet } from 'ai'
@@ -17,16 +15,10 @@ export type ChatEvent =
   | { type: 'tool'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; id: string; name: string; ok: boolean; data: any }
   | { type: 'error'; message: string }
-  | { type: 'done'; tool_calls: number; input_tokens: number; output_tokens: number }
+  | { type: 'done'; tool_calls: number; input_tokens: number; output_tokens: number; models: string[] }
 
 /** The order waiting for a yes. It lives here, and the AI never sees the id. */
 interface Gate { confirmation_id: string; expires_at: string; step: 1 | 2 }
-
-/** Gemini by default. Any OpenAI-compatible service works by setting GENIE_BASE_URL, GENIE_API_KEY and GENIE_MODEL. */
-export function modelFromEnv(env = process.env): LanguageModel | undefined {
-  if (env.GENIE_BASE_URL && env.GENIE_MODEL) return createOpenAICompatible({ name: 'genie', baseURL: env.GENIE_BASE_URL, apiKey: env.GENIE_API_KEY }).chatModel(env.GENIE_MODEL)
-  if (env.GEMINI_API_KEY) return createGoogleGenerativeAI({ apiKey: env.GEMINI_API_KEY })(env.GENIE_MODEL || 'gemini-flash-latest')
-}
 
 const INSTRUCTIONS = `You are Genie, the ordering assistant inside the Twiggy food delivery app. You order by using the tools.
 
@@ -101,15 +93,17 @@ export class Genie {
       const result = streamText({
         model: this.model!, instructions: `${INSTRUCTIONS}\n\nCurrent state, from the app:\n${await this.state(user, gate.next, replyLanguage(messages.flatMap(m => (m.role === 'user' && typeof m.content === 'string' ? [m.content] : []))))}`, messages,
         tools: await this.tools(mcp, message, gate), stopWhen: isStepCount(MAX_STEPS), toolCallConcurrency: 1,
-        reasoning: 'low', maxRetries: 2, timeout: { totalMs: 90_000 }, onError: ({ error }) => console.error('genie:', error instanceof Error ? error.message : error),
+        reasoning: 'low', maxRetries: 0, timeout: { totalMs: 60_000, chunkMs: 15_000 }, onError: ({ error }) => console.error('genie:', error instanceof Error ? error.message : error),
       })
       let failed = false, said = false
+      const models = new Set<string>()
       for await (const part of result.stream) {
         if (part.type === 'text-delta') { said ||= !!part.text.trim(); send({ type: 'text', delta: part.text }) }
         else if (part.type === 'tool-call') { calls++; send({ type: 'tool', id: part.toolCallId, name: part.toolName, input: part.input }) }
         else if (part.type === 'tool-result') { const data = part.output as any; send({ type: 'tool_result', id: part.toolCallId, name: part.toolName, ok: !data?.error, data }) }
         else if (part.type === 'tool-error') send({ type: 'tool_result', id: part.toolCallId, name: part.toolName, ok: false, data: { error: { message: 'That step failed.' } } })
         else if (part.type === 'error') { failed = true; send({ type: 'error', message: explain(part.error) }) }
+        else if (part.type === 'finish-step') { if (part.response.modelId) models.add(part.response.modelId) }
         else if (part.type === 'abort') { failed = true; send({ type: 'error', message: 'Genie took too long. Your cart is as shown. Try again.' }) }
       }
       const done = failed ? [] : await result.responseMessages
@@ -117,8 +111,8 @@ export class Genie {
       // After a failure the unanswered message is dropped, but the gate is kept in step with what really happened
       await this.save(user, failed ? chat.messages : trim([...messages, ...done]), gate.next)
       const usage = failed ? undefined : await result.totalUsage
-      console.log(JSON.stringify({ genie: failed ? 'error' : 'ok', tool_calls: calls, input_tokens: usage?.inputTokens, output_tokens: usage?.outputTokens }))
-      send({ type: 'done', tool_calls: calls, input_tokens: usage?.inputTokens ?? 0, output_tokens: usage?.outputTokens ?? 0 })
+      console.log(JSON.stringify({ genie: failed ? 'error' : 'ok', tool_calls: calls, input_tokens: usage?.inputTokens, output_tokens: usage?.outputTokens, models: [...models] }))
+      send({ type: 'done', tool_calls: calls, input_tokens: usage?.inputTokens ?? 0, output_tokens: usage?.outputTokens ?? 0, models: [...models] })
     } catch (e) {
       console.error('genie:', e)
       send({ type: 'error', message: explain(e) })
@@ -206,6 +200,7 @@ function trim(messages: ModelMessage[]) {
 function explain(e: any): string {
   const status = e?.statusCode ?? e?.lastError?.statusCode
   if (status === 429) return 'Genie has reached its AI usage limit for now. Browsing and ordering by hand still work.'
+  if (status === 503 || status === 500 || /in time|timeout|timed out/i.test(String(e?.message))) return 'The AI service is overloaded right now. Your cart is as shown. Try again in a minute, or order by hand.'
   if (status === 400 || status === 401 || status === 403) return 'The AI service refused the request. Check the API key and model name.'
   return 'Genie could not finish that. Your cart is as shown. Try again.'
 }

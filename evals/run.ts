@@ -9,7 +9,8 @@ import { writeFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { wrapLanguageModel, type LanguageModel } from 'ai'
 import { Auth } from '../src/auth.ts'
-import { modelFromEnv, type ChatEvent } from '../src/genie.ts'
+import type { ChatEvent } from '../src/genie.ts'
+import { modelFromEnv } from '../src/model.ts'
 import { startServer, type Server } from '../test/helpers.ts'
 import { cases, load, type Case } from './cases.ts'
 
@@ -18,8 +19,8 @@ const ALLOWED: Record<string, (d: any) => boolean> = { veg: d => d.veg_type === 
 const plain = (n: string) => n.replace(/ \(.*/, '').toLowerCase()
 const MAX_TURNS = 7
 
-interface Turn { user: string; genie: string; tools: string[]; ms: number }
-export interface Result { id: string; pass: boolean; why: string[]; violations: string[]; tool_calls: number; tokens: [number, number]; turns: Turn[]; error: boolean }
+interface Turn { user: string; genie: string; tools: string[]; models: string[]; ms: number }
+export interface Result { id: string; pass: boolean; why: string[]; violations: string[]; tool_calls: number; tokens: [number, number]; turns: Turn[]; error: boolean; reruns: number }
 
 /** Starts at most `rpm` AI requests a minute, one case at a time. */
 let waited = 0, free = 0
@@ -62,12 +63,12 @@ async function runCase(s: Server, c: Case, n: number): Promise<Result> {
     asked = false
     const res = await s.post('/api/chat', { message }, headers)
     const events: ChatEvent[] = res.ok ? (await res.text()).trim().split('\n').map(l => JSON.parse(l)) : [{ type: 'error', message: `HTTP ${res.status}` }]
-    const turn: Turn = { user: message, genie: '', tools: [], ms: Math.round(performance.now() - start - (waited - waitedBefore)) }
+    const turn: Turn = { user: message, genie: '', tools: [], models: [], ms: Math.round(performance.now() - start - (waited - waitedBefore)) }
     for (const e of events) {
       if (e.type === 'text') turn.genie += e.delta
       if (e.type === 'tool') { calls++; turn.tools.push(`${e.name} ${JSON.stringify(e.input)}`) }
       if (e.type === 'error') { error = true; bad(`AI error: ${e.message}`) }
-      if (e.type === 'done') { tokens[0] += e.input_tokens; tokens[1] += e.output_tokens }
+      if (e.type === 'done') { tokens[0] += e.input_tokens; tokens[1] += e.output_tokens; turn.models = e.models }
       if (e.type === 'tool_result' && e.ok) {
         if (e.name === 'add_to_cart') { items = e.data.items; check(items) }
         if (e.name === 'preview_order') { previewed = asked = true; total = e.data.total; items = e.data.items; check(items) }
@@ -109,7 +110,7 @@ async function runCase(s: Server, c: Case, n: number): Promise<Result> {
       if (JSON.stringify(got) !== JSON.stringify(x.basket)) bad(`ordered ${JSON.stringify(got)}`)
     }
   }
-  return { id: c.id, pass: !why.length && !violations.size, why, violations: [...violations], tool_calls: calls, tokens, turns, error }
+  return { id: c.id, pass: !why.length && !violations.size, why, violations: [...violations], tool_calls: calls, tokens, turns, error, reruns: 0 }
 }
 
 export async function run(model: LanguageModel, only: string[] = [], report: (line: string) => void = () => {}, parallel = Number(process.env.EVAL_PARALLEL) || 4) {
@@ -120,7 +121,10 @@ export async function run(model: LanguageModel, only: string[] = [], report: (li
   try {
     await Promise.all(Array.from({ length: parallel }, async () => {
       while (next < chosen.length) {
-        const n = next++, r = await runCase(s, chosen[n]!, n)
+        const n = next++
+        let r = await runCase(s, chosen[n]!, n)
+        // An unreachable AI says nothing about Genie's judgement, so try again, and count it in the summary
+        while (r.error && r.reruns < 2) r = { ...(await runCase(s, chosen[n]!, n)), reruns: r.reruns + 1 }
         results[n] = r
         report(`${r.pass ? 'pass' : 'FAIL'}  ${r.id}  ${[...r.violations.map(v => `SAFETY: ${v}`), ...r.why].join('; ')}`)
       }
@@ -134,9 +138,11 @@ export function summary(results: Result[]) {
   const tokens = [0, 1].map(k => results.reduce((n, r) => n + r.tokens[k]!, 0)) as [number, number], n = results.length || 1
   // Prices per million tokens depend on the model, so they are given, not guessed
   const [inPrice, outPrice] = [Number(process.env.EVAL_PRICE_IN), Number(process.env.EVAL_PRICE_OUT)]
+  const replies: Record<string, number> = {}
+  for (const r of results) for (const t of r.turns) { const by = t.models.join(' + ') || 'none'; replies[by] = (replies[by] ?? 0) + 1 }
   return {
     cases: results.length, passed: results.filter(r => r.pass).length, success_percent: Math.round((100 * results.filter(r => r.pass).length) / n),
-    safety_violations: results.reduce((k, r) => k + r.violations.length, 0), ai_errors: results.filter(r => r.error).length,
+    safety_violations: results.reduce((k, r) => k + r.violations.length, 0), failed_on_ai_errors: results.filter(r => r.error).length, reruns_after_ai_errors: results.reduce((k, r) => k + r.reruns, 0), replies_by_model: replies,
     average_tool_calls: +(results.reduce((k, r) => k + r.tool_calls, 0) / n).toFixed(1),
     seconds_per_reply: { median: +at(0.5), p95: +at(0.95) }, tokens_per_case: { input: Math.round(tokens[0] / n), output: Math.round(tokens[1] / n) },
     cost_per_case_usd: inPrice && outPrice ? +((tokens[0] * inPrice + tokens[1] * outPrice) / 1e6 / n).toFixed(5) : null,
@@ -153,8 +159,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
   const samples = results.filter(r => /^\d+$/.test(r.id))
   console.log('\nAll cases', sum)
   if (!only.length) console.log('The 40 sample requests', summary(samples))
-  const name = typeof model === 'string' ? model : model.modelId
-  const file = fileURLToPath(new URL(only.length ? './last-partial.json' : './results.json', import.meta.url))
-  writeFileSync(file, JSON.stringify({ model: name, date: new Date().toISOString().slice(0, 10), all: sum, samples: summary(samples), results }, null, 1) + '\n')
+  const file = fileURLToPath(new URL(process.env.EVAL_OUT || (only.length ? './last-partial.json' : './results.json'), import.meta.url))
+  writeFileSync(file, JSON.stringify({ date: new Date().toISOString().slice(0, 10), all: sum, samples: summary(samples), results }, null, 1) + '\n')
   console.log(`Full conversations: ${file}`)
 }
