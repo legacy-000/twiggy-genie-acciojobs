@@ -64,7 +64,7 @@ export function createMcpServer(commerce: Commerce, user: User): McpServer {
   tool('search_restaurants', 'Search restaurants',
     `Find open restaurants in the user's city, each with up to 3 matching dishes and their ids. Filters apply to individual dishes. Dishes that contain the user's allergens or break their diet are left out and counted in hidden_for_safety. For a full menu, use get_menu.`,
     {
-      query: z.string().max(100).optional().describe('Dish, cuisine or restaurant name, such as "paneer biryani" or "Spice House 7". Put spice, price and time in the other filters.'),
+      query: z.string().max(100).optional().describe('Dish, cuisine or restaurant name, such as "paneer biryani" or "Spice House 7". Put spice, price and time in the other filters. Leave empty to browse.'),
       cuisine: z.enum(CUISINES).optional(),
       veg_only: z.boolean().optional().describe('Only vegetarian dishes. Already applied for vegetarian and Jain users.'),
       max_price: z.number().positive().optional().describe('Highest price of one dish, in rupees'),

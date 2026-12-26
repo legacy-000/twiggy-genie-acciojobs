@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Order food from any AI assistant over MCP. What it must do is in [REQUIREMENTS.md](REQUIREMENTS.md).
+Order food from any AI assistant over MCP. What it must do is in [REQUIREMENTS.md](REQUIREMENTS.md), and how it works in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **Status:** the commerce backend, MCP server and Genie web app work. Evals, voice and deployment are next.
 

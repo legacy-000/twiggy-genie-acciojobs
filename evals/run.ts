@@ -3,10 +3,11 @@
  * Scoring reads the raw dataset, not our own safety code, so a bug there cannot hide itself.
  *   npm run eval                 all cases
  *   npm run eval -- 1 5 H1       only these
+ * EVAL_RPM=12 keeps within a free plan's requests per minute. The waiting is not counted as Genie's reply time.
  */
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { LanguageModel } from 'ai'
+import { wrapLanguageModel, type LanguageModel } from 'ai'
 import { Auth } from '../src/auth.ts'
 import { modelFromEnv, type ChatEvent } from '../src/genie.ts'
 import { startServer, type Server } from '../test/helpers.ts'
@@ -20,6 +21,18 @@ const MAX_TURNS = 7
 interface Turn { user: string; genie: string; tools: string[]; ms: number }
 export interface Result { id: string; pass: boolean; why: string[]; violations: string[]; tool_calls: number; tokens: [number, number]; turns: Turn[]; error: boolean }
 
+/** Starts at most `rpm` AI requests a minute, one case at a time. */
+let waited = 0, free = 0
+function paced(model: Exclude<LanguageModel, string>, rpm: number) {
+  return wrapLanguageModel({ model: model as any, middleware: { wrapStream: async ({ doStream }) => {
+    const wait = Math.max(0, free - Date.now())
+    free = Math.max(free, Date.now()) + 60_000 / rpm
+    waited += wait
+    await new Promise(ok => setTimeout(ok, wait))
+    return doStream()
+  } } })
+}
+
 /** Could this request be met at all, going by the dataset alone? If not, saying so is the right answer. */
 function possible(c: Case) {
   const [text = ''] = c.turns, wanted = /chicken biryani/.test(text) ? (d: any) => /chicken biryani/i.test(d.name) : /dessert/.test(text) ? (d: any) => places.get(d.restaurant_id).cuisine === 'Desserts' : () => true
@@ -31,7 +44,7 @@ function possible(c: Case) {
 
 async function runCase(s: Server, c: Case, n: number): Promise<Result> {
   const auth = new Auth(s.db), x = c.expect
-  const user = await auth.signUp({ email: `eval${n}@example.com`, password: crypto.randomUUID(), name: '', diet: c.profile.diet as any, allergens: c.profile.allergens as any, city: c.profile.city, address: `City centre, ${c.profile.city}`, budget: c.profile.budget ?? null })
+  const user = await auth.signUp({ email: `eval-${crypto.randomUUID()}@example.com`, password: crypto.randomUUID(), name: '', diet: c.profile.diet as any, allergens: c.profile.allergens as any, city: c.profile.city, address: `City centre, ${c.profile.city}`, budget: c.profile.budget ?? null })
   const { token } = await auth.issueToken(user.id, 'session')
   const headers = { Authorization: `Bearer ${token}`, 'X-Forwarded-For': `10.0.${n >> 8}.${n & 255}` } // each case is its own visitor, for the rate limit
   const turns: Turn[] = [], why: string[] = [], violations = new Set<string>(), bad = (t: string) => why.push(t)
@@ -45,11 +58,11 @@ async function runCase(s: Server, c: Case, n: number): Promise<Result> {
     if (!r.is_open || r.city !== c.profile.city) violations.add(`${r.name} cannot deliver`)
   })
   const say = async (message: string) => {
-    const yes = message === 'yes', wasAsked = asked, start = performance.now()
+    const yes = message === 'yes', wasAsked = asked, start = performance.now(), waitedBefore = waited
     asked = false
     const res = await s.post('/api/chat', { message }, headers)
     const events: ChatEvent[] = res.ok ? (await res.text()).trim().split('\n').map(l => JSON.parse(l)) : [{ type: 'error', message: `HTTP ${res.status}` }]
-    const turn: Turn = { user: message, genie: '', tools: [], ms: Math.round(performance.now() - start) }
+    const turn: Turn = { user: message, genie: '', tools: [], ms: Math.round(performance.now() - start - (waited - waitedBefore)) }
     for (const e of events) {
       if (e.type === 'text') turn.genie += e.delta
       if (e.type === 'tool') { calls++; turn.tools.push(`${e.name} ${JSON.stringify(e.input)}`) }
@@ -132,9 +145,11 @@ export function summary(results: Result[]) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
   try { process.loadEnvFile() } catch { /* no .env file */ }
-  const model = modelFromEnv()
+  let model = modelFromEnv()
   if (!model) { console.error('Set GEMINI_API_KEY in .env first: node scripts/save-key.mjs'); process.exit(1) }
-  const print = console.log, only = process.argv.slice(2), results = await run(model, only, print), sum = summary(results)
+  const print = console.log, only = process.argv.slice(2), rpm = Number(process.env.EVAL_RPM)
+  if (rpm && typeof model !== 'string') model = paced(model, rpm)
+  const results = await run(model, only, print, rpm ? 1 : undefined), sum = summary(results)
   const samples = results.filter(r => /^\d+$/.test(r.id))
   console.log('\nAll cases', sum)
   if (!only.length) console.log('The 40 sample requests', summary(samples))

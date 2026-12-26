@@ -88,6 +88,10 @@ test('search filters agree with the dataset', async () => {
   assert.equal(wrongName.similar_names[0].restaurant_id, 'R007')
   assert.deepEqual((await call('search_restaurants', { query: 'Spice Junction 13' })).similar_names[0], { restaurant_id: 'R013', name: 'Spice Junction 13', is_open: false })
   assert.equal((await call('search_restaurants', { query: 'sushi' })).total_found, 0)
+  assert.equal((await call('search_restaurants', { query: 'spicy sushi' })).total_found, 0)
+  // Words that describe rather than name food do not hide everything
+  const spicy = await call('search_restaurants', { query: 'something spicy' })
+  assert.ok(spicy.total_found > 0 && spicy.restaurants.every((x: any) => x.matching_dishes.every((d: any) => d.spice_level >= 3)))
   // A restaurant called "Biryani something" must not make its other dishes count as biryani
   for (const city of ['Delhi', 'Mumbai', 'Pune']) {
     const there = await s.shopper({ diet: 'nonveg', city })

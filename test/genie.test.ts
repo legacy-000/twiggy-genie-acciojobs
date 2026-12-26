@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
-import { asksToCancel, isClearYes } from '../src/consent.ts'
+import { asksToCancel, isClearYes, replyLanguage } from '../src/consent.ts'
 import { startServer, type Server } from './helpers.ts'
 
 // A scripted stand-in for the AI. Each entry is one step: a reply, or tool calls. It can be told to misbehave.
@@ -50,6 +50,15 @@ test('what counts as a clear yes', () => {
   for (const no of ['', 'no', 'nahi', 'hmm', 'maybe', 'yes but make it two', 'yes, two', 'haan do', 'ek aur', 'ok wait', 'yes?', 'is it spicy', 'ok how spicy is it', "don't place it", 'do not place the order', 'place', 'order', 'please', 'haan lekin kam teekha', 'yes and add a coke', 'नहीं', 'हाँ लेकिन', 'yes 2', 'shayad', 'the order', 'not ok', 'cancel', 'do order'])
     assert.equal(isClearYes(no), false, no)
   assert.ok(asksToCancel('please cancel it') && asksToCancel('order radd kar do') && !asksToCancel('where is it'))
+})
+
+test('replies in the language the user is using', () => {
+  assert.equal(replyLanguage(['order from Spice House 7, whatever they recommend']), 'English')
+  assert.equal(replyLanguage(['ek medu vada add kar do']), 'Hinglish')
+  assert.equal(replyLanguage(['ek medu vada add kar do', 'yes']), 'Hinglish')
+  assert.equal(replyLanguage(['kuch meetha chahiye', 'show me something else please']), 'English')
+  assert.equal(replyLanguage(['yes']), 'English')
+  assert.equal(replyLanguage(['एक डोसा']), 'Hinglish')
 })
 
 test('orders only after the user says yes to the preview they saw', async () => {

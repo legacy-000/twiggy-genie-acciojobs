@@ -40,6 +40,8 @@ const words = (s: string) => (s.toLowerCase().match(/[a-z0-9]+/g) ?? []).map(w =
  * Restaurant descriptions are deliberately not loaded. They hold nothing beyond cuisine and city except
  * planted instructions, so no assistant is ever shown one.
  */
+const NOT_FOOD = new Set('spicy mild food meal dish dishes lunch dinner breakfast snack snacks light something anything nice good best tasty top rated popular cheap quick fast order veg vegetarian nonveg jain restaurant restaurants near nearby me a an the some for with in and or'.split(' '))
+
 export class Catalog {
   readonly restaurants = new Map<string, Restaurant>()
   readonly dishes = new Map<string, Dish>()
@@ -62,7 +64,11 @@ export class Catalog {
 
   /** Only safe dishes are returned. Dishes that fit the request but not the user are counted, so the agent can explain. */
   search(f: SearchFilters, eater: Eater, to: Place) {
-    const asked = words(f.query ?? '')
+    const raw = words(f.query ?? '')
+    // "spicy" and "mild" are filters, whichever field the assistant put them in; "something nice" names no food at all
+    if (raw.includes('spicy')) f = { ...f, min_spice: f.min_spice ?? 3 }
+    if (raw.includes('mild')) f = { ...f, max_spice: f.max_spice ?? 1 }
+    const asked = raw.filter(w => this.vocabulary.has(w) || !NOT_FOOD.has(w))
     const wanted = asked.filter(w => this.vocabulary.has(w)), ignored = asked.filter(w => !this.vocabulary.has(w))
     const nothingKnown = asked.length > 0 && wanted.length === 0
     const hidden = new Map<string, number>()
