@@ -86,7 +86,7 @@ These accounts pay list prices, without our sample offers, so totals can be chec
 2. **Render:** New, Blueprint, pick this repo. Paste the connection string when it asks for `DATABASE_URL`, and your Gemini key for `GEMINI_API_KEY`.
 3. The first start creates the tables and loads the dataset. Check `https://<your-app>/healthz`.
 
-`render.yaml` uses a paid always-on plan, because the free one sleeps and the first call after a pause would be very slow.
+`render.yaml` uses the free plan for testing. It sleeps when idle, so the first call after a pause is very slow: change `plan` to `starter` (paid, always on) before judging.
 GitHub Actions runs the tests twice on every push: on the embedded database and on real Postgres.
 
 ## Rules worth knowing

@@ -4,7 +4,7 @@ services:
     name: twiggy-genie
     runtime: docker
     region: singapore
-    plan: starter # always on. The free plan sleeps, and the judges' first call would time out
+    plan: free # for testing. Change to starter (always on) before judging: free sleeps when idle, and the first call would time out
     healthCheckPath: /healthz
     envVars:
       - key: DATABASE_URL
