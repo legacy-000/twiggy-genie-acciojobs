@@ -29,6 +29,7 @@ const profileFields = {
   name: z.string().trim().max(80), diet, allergens, city, address: z.string().trim().min(5).max(300),
   lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), budget,
 }
+export const JoinGroup = z.object({ name: z.string().trim().min(1).max(40), diet, allergens: allergens.default([]) })
 export const SignUp = z.object({
   email: z.email().max(200).transform(e => e.toLowerCase()), password: z.string().min(8).max(200),
   ...profileFields, name: profileFields.name.default(''), allergens: allergens.default([]),

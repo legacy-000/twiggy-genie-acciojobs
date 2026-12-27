@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, rs, say, type Cart, type Item, type Order, type Preview } from './api.ts'
+import { api, rs, say, type Cart, type Group, type Item, type Order, type Preview } from './api.ts'
+import { AddedList } from './Friend.tsx'
 import { artFor, Photo } from './food.tsx'
 import { RiderMap } from './RiderMap.tsx'
 
@@ -8,6 +9,7 @@ export const stepName = (status: string) => STEPS.find(s => s[0] === status)?.[1
 const ISSUES: [string, string][] = [['late', 'Arrived late'], ['missing_item', 'Missing item'], ['wrong_item', 'Wrong item'], ['cold', 'Food was cold'], ['allergy_concern', 'Allergy concern']]
 
 interface Props {
+  group?: Group; invite: () => void; uninvite: () => void
   cart?: Cart; preview?: Preview; order?: Order; isOpen: boolean; setOpen: (open: boolean) => void; busy: boolean; safeNote: string
   setQuantity: (i: Item, quantity: number) => void; review: () => void; edit: () => void; place: () => void; cancel: () => void; restart: () => void; note: (text: string) => void
 }
@@ -46,11 +48,22 @@ const Sum = ({ c }: { c: { subtotal: number; discount: number; total: number } }
   {!!c.discount && <><div><dt>Dishes</dt><dd>{rs(c.subtotal)}</dd></div><div className="saved"><dt>Offer</dt><dd>−{rs(c.discount)}</dd></div></>}
   <div className="total"><dt>Total</dt><dd>{rs(c.total)}</dd></div></>
 
-function Edit({ cart, setQuantity, review, busy }: Props) {
+/** The link friends open to add their own dishes, and what they have added so far. */
+function Friends({ group, invite, uninvite, note, busy }: Props) {
+  if (!group) return <button className="btn" onClick={invite} disabled={busy}>Order with friends</button>
+  const link = `${location.origin}/?group=${group.code}`
+  return <section className="friends"><h3>Ordering with friends</h3><p className="fine">Send them this link. They add dishes, and only you can place the order. It works for 2 hours.</p>
+    <code className="token">{link}</code><button className="btn" onClick={() => { navigator.clipboard.writeText(link).then(() => note('Group link copied.'), () => note('Select the link and copy it.')) }}>Copy link</button>
+    <p className="fine">{group.members.length ? `Joined: ${group.members.join(', ')}` : 'Nobody has joined yet.'}</p>{!!group.added.length && <AddedList added={group.added} />}
+    <button className="link" onClick={uninvite} disabled={busy}>Close the link</button></section>
+}
+
+function Edit(p: Props) {
+  const { cart, setQuantity, review, busy } = p
   if (!cart?.items.length) return <><h2>Your ticket is empty</h2><p className="sub">Pick a dish, or ask Genie for one.</p><div className="empty" aria-hidden="true"><span /><span /><span /></div></>
   return <><h2>{cart.restaurant!.name}</h2><p className="sub">About {cart.eta_minutes} min to you</p>
     <Rows items={cart.items} change={setQuantity} busy={busy} /><dl className="sum"><Sum c={cart} /></dl>
-    <div className="acts"><button className="btn main" onClick={review} disabled={busy}>Review order</button></div><p className="fine">Nothing is ordered until you say yes.</p></>
+    <div className="acts"><button className="btn main" onClick={review} disabled={busy}>Review order</button><Friends {...p} /></div><p className="fine">Nothing is ordered until you say yes.</p></>
 }
 
 function Check({ preview: v, edit, place, busy, safeNote }: Props & { preview: Preview }) {

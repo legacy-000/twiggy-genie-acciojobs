@@ -62,12 +62,13 @@ export class Commerce {
   }
 
   /** mode "add" puts more in the cart; "set" makes the quantity exact, and 0 removes the dish. */
-  async addToCart(user: User, input: { dish_id: string; quantity: number; mode?: 'add' | 'set'; replace_cart?: boolean }) {
+  async addToCart(user: User, input: { dish_id: string; quantity: number; mode?: 'add' | 'set'; replace_cart?: boolean }, alongside?: (sql: Sql) => Promise<void>) {
     const mode = input.mode ?? 'add'
     if (!Number.isInteger(input.quantity) || input.quantity < 0) throw new AppError('invalid_quantity', 'Quantity must be a whole number, 0 or more.')
     if (mode === 'add' && input.quantity === 0) throw new AppError('invalid_quantity', 'Quantity must be at least 1. To remove a dish, use mode "set" with quantity 0.')
     return this.db.tx(async sql => {
       const u = await this.lock(sql, user.id)
+      await alongside?.(sql)
       const dish = this.catalog.dishes.get(input.dish_id)
       if (!dish) throw new AppError('dish_not_found', `There is no dish ${input.dish_id}. Use search_restaurants or get_menu to find dish ids.`, 404)
       const removing = mode === 'set' && input.quantity === 0
@@ -88,6 +89,12 @@ export class Commerce {
       await this.voidConfirmations(sql, u.id)
       return this.cartView(u, await this.lines(sql, u.id))
     })
+  }
+
+  async user(id: string): Promise<User> {
+    const { rows: [u] } = await this.db.query<User>(`SELECT ${USER_COLUMNS} FROM users WHERE id=$1`, [id])
+    if (!u) throw new AppError('unauthorized', 'This account no longer exists.', 401)
+    return u
   }
 
   async cart(user: User) {
@@ -145,6 +152,7 @@ export class Commerce {
         [id, u.id, confirmationId, r.id, cart.subtotal, cart.discount, cart.total, u.address, cart.eta_minutes, now, at(1), at(2), at(prep), at(cart.eta_minutes!), u.lat, u.lng])
       for (const l of lines) await sql.query('INSERT INTO order_items (order_id,dish_id,name,unit_price,quantity) VALUES ($1,$2,$3,$4,$5)', [id, l.dish.id, l.dish.name, l.dish.price, l.quantity])
       await sql.query('DELETE FROM cart_items WHERE user_id=$1', [u.id])
+      await sql.query('UPDATE groups SET closed_at=$2 WHERE host_id=$1 AND closed_at IS NULL', [u.id, now])
       await this.voidConfirmations(sql, u.id)
       return { status: 'placed' as const, order: await this.orderView(sql, u.id, id), message: `Order ${id} is placed.` }
     })

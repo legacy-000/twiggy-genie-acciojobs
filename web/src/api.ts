@@ -6,6 +6,8 @@ export interface Item { dish_id: string; name: string; quantity: number; unit_pr
 export interface Cart { restaurant: { restaurant_id: string; name: string } | null; items: Item[]; subtotal: number; discount: number; total: number; eta_minutes: number | null; delivery_address: string; over_budget_by: number; budget: number | null }
 /** second holds the reasons when a large or over-budget order needs another yes. Previews made by Genie carry no id. */
 export interface Preview extends Cart { confirmation_id?: string; second?: string[] }
+export interface Added { id: number; by: string; dish: string; quantity: number }
+export interface Group { code: string; restaurant: string; members: string[]; added: Added[] }
 export interface Rider { lat: number; lng: number; distance_km: number; minutes_away: number; from: { lat: number; lng: number }; to: { lat: number; lng: number } }
 export interface Order { order_id: string; status: string; restaurant: { restaurant_id: string; name: string }; items: Item[]; subtotal: number; discount: number; total: number; delivery_address: string; placed_at: string; minutes_left: number; can_cancel: boolean; rider: Rider | null }
 export interface Menu { restaurant: Restaurant; dishes: Dish[]; not_suitable_for_you: { dish_id: string; name: string; reason: string }[] }
@@ -19,17 +21,17 @@ export type ChatEvent =
 
 export class ApiError extends Error { constructor(readonly code: string, message: string) { super(message) } }
 
-async function request(method: string, path: string, body?: unknown) {
+async function request(method: string, path: string, body?: unknown, token?: string) {
   let res: Response
   try {
-    res = await fetch(path, { method, headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+    res = await fetch(path, { method, headers: { ...(body !== undefined && { 'content-type': 'application/json' }), ...(token && { authorization: `Bearer ${token}` }) }, body: body === undefined ? undefined : JSON.stringify(body) })
   } catch { throw new ApiError('offline', 'Twiggy can’t be reached. Check your connection and try again.') }
   if (res.ok) return res
   const e = await res.json().catch(() => null)
   throw new ApiError(e?.error?.code ?? 'failed', e?.error?.message ?? 'Something went wrong. Try again.')
 }
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await request(method, path, body)
+export async function api<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+  const res = await request(method, path, body, token)
   return res.status === 204 ? (undefined as T) : res.json()
 }
 

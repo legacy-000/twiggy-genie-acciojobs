@@ -103,6 +103,17 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS complaints (
     id text PRIMARY KEY, order_id text NOT NULL REFERENCES orders ON DELETE CASCADE, issue text NOT NULL,
     details text NOT NULL DEFAULT '', created_at timestamptz NOT NULL, UNIQUE (order_id, issue))`,
+  // Group orders: friends add to the host's own cart. member id = hash of the friend's token
+  `CREATE TABLE IF NOT EXISTS groups (
+    code text PRIMARY KEY, host_id uuid NOT NULL REFERENCES users ON DELETE CASCADE, restaurant_id text NOT NULL REFERENCES restaurants,
+    created_at timestamptz NOT NULL DEFAULT now(), closed_at timestamptz)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS one_open_group ON groups (host_id) WHERE closed_at IS NULL`,
+  `CREATE TABLE IF NOT EXISTS group_members (
+    id text PRIMARY KEY, code text NOT NULL REFERENCES groups ON DELETE CASCADE, name text NOT NULL,
+    diet text NOT NULL CHECK (diet IN ('veg','eggetarian','nonveg','jain')), allergens text[] NOT NULL, joined_at timestamptz NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS group_items (
+    id serial PRIMARY KEY, code text NOT NULL REFERENCES groups ON DELETE CASCADE, member_id text NOT NULL REFERENCES group_members ON DELETE CASCADE,
+    dish_id text NOT NULL REFERENCES dishes, quantity int NOT NULL CHECK (quantity > 0))`,
   // Genie's conversation, and the preview waiting for a yes
   `CREATE TABLE IF NOT EXISTS chats (
     user_id uuid PRIMARY KEY REFERENCES users ON DELETE CASCADE, messages jsonb NOT NULL, gate jsonb,

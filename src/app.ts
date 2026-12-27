@@ -4,11 +4,12 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { LanguageModel } from 'ai'
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express'
 import { z } from 'zod'
-import { Auth, EvalProfile, LogIn, ProfileChange, SignUp, type TokenKind } from './auth.ts'
+import { Auth, EvalProfile, JoinGroup, LogIn, ProfileChange, SignUp, type TokenKind } from './auth.ts'
 import { Commerce, ISSUES, MAX_QUANTITY, type User } from './commerce.ts'
 import type { Db } from './db.ts'
 import { AppError } from './errors.ts'
 import { Genie } from './genie.ts'
+import { Groups } from './group.ts'
 import { createMcpServer } from './mcp.ts'
 
 const COOKIE = 'twiggy_session'
@@ -103,6 +104,18 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel) {
   })
   app.post('/api/orders/:id/cancel', anyone, async (req, res) => { res.json(await commerce.cancel(me(res), id(req))) })
   app.post('/api/orders/:id/feedback', anyone, async (req, res) => { res.json(await commerce.feedback(me(res), { order_id: id(req), ...Feedback.parse(req.body) })) })
+
+  // ---- group orders: the host's side needs a login, a friend only the link ----
+  const groups = new Groups(db, commerce), code = (req: Request) => String(req.params.code), friends = limit(120, byIp)
+  app.get('/api/group', session, async (_req, res) => { res.json(await groups.mine(me(res))) })
+  app.post('/api/group', session, async (_req, res) => { res.json(await groups.open(me(res))) })
+  app.delete('/api/group', session, async (_req, res) => { await groups.close(me(res)); res.status(204).end() })
+  app.get('/api/group/:code', friends, async (req, res) => { res.json(await groups.look(code(req))) })
+  app.post('/api/group/:code/join', friends, async (req, res) => { res.status(201).json(await groups.join(code(req), JoinGroup.parse(req.body))) })
+  app.get('/api/group/:code/menu', friends, async (req, res) => { res.json(await groups.menu(code(req), bearer(req))) })
+  app.post('/api/group/:code/items', friends, async (req, res) => {
+    res.json(await groups.add(code(req), bearer(req), z.object({ dish_id: z.string().max(20), quantity: z.number().int().min(1).max(5).default(1) }).parse(req.body)))
+  })
 
   // ---- Genie: one JSON event per line, as they happen ----
   app.get('/api/chat', session, async (_req, res) => { res.json({ ready: !!genie.model, messages: await genie.history(me(res)) }) })

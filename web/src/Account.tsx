@@ -8,12 +8,17 @@ const ALLERGENS = [['peanut', 'Peanut'], ['tree_nut', 'Tree nuts'], ['dairy', 'D
 export const allergenName = (a: string) => ALLERGENS.find(x => x[0] === a)?.[1].toLowerCase() ?? a
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']
 
-function Food({ user }: { user?: User }) {
+/** Diet and allergies: also all that a friend joining a group order is asked. */
+export function Avoid({ user }: { user?: User }) {
   const [allergens, set] = useState(user?.allergens ?? [])
   return <>
     <label className="field">What do you eat?<select name="diet" defaultValue={user?.diet ?? 'veg'}>{DIETS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
     <fieldset><legend style={{ fontSize: 18, fontWeight: 400 }}>Allergies</legend><div className="issues">{ALLERGENS.map(([k, t]) => <label key={k}>
-      <input className="sr" type="checkbox" name="allergens" value={k} checked={allergens.includes(k)} onChange={() => set(x => (x.includes(k) ? x.filter(y => y !== k) : [...x, k]))} />{t}</label>)}</div></fieldset>
+      <input className="sr" type="checkbox" name="allergens" value={k} checked={allergens.includes(k)} onChange={() => set(x => (x.includes(k) ? x.filter(y => y !== k) : [...x, k]))} />{t}</label>)}</div></fieldset></>
+}
+
+function Food({ user }: { user?: User }) {
+  return <><Avoid user={user} />
     <div className="pair"><label className="field">City<select name="city" defaultValue={user?.city ?? 'Bengaluru'}>{CITIES.map(c => <option key={c}>{c}</option>)}</select></label>
       <label className="field">Budget per order, ₹<input name="budget" type="number" min={1} max={100000} placeholder="No limit" defaultValue={user?.budget ?? ''} /></label></div>
     <label className="field">Delivery address<input name="address" required minLength={5} maxLength={300} defaultValue={user?.address} autoComplete="street-address" /></label>

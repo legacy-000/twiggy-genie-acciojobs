@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { allergenName, dietName, Profile, SignIn } from './Account.tsx'
-import { api, ApiError, chat, plain, rs, say, type Cart, type Dish, type Item, type Menu, type Order, type Preview, type User } from './api.ts'
+import { api, ApiError, chat, plain, rs, say, type Cart, type Dish, type Group, type Item, type Menu, type Order, type Preview, type User } from './api.ts'
 import { Chat, did, doing, type Entry } from './Chat.tsx'
 import { Credits, GenieMark, Heat, Mark } from './food.tsx'
+import { Friend } from './Friend.tsx'
 import { Home } from './Home.tsx'
 import { stepName, Ticket } from './Ticket.tsx'
 import type { Said, Talk } from './Voice.tsx'
@@ -32,6 +33,23 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
     setEntries(x => [...x, { id: next.current++, kind: 'note', text, bad }])
     if (!chatShown.current) setUnread(true)
   }, [])
+  // While friends are adding dishes, look for news every few seconds
+  const [group, setGroup] = useState<Group>(), added = useRef(0)
+  useEffect(() => { api<{ group: Group | null }>('GET', '/api/group').then(r => { added.current = r.group?.added.at(-1)?.id ?? 0; setGroup(r.group ?? undefined) }).catch(() => {}) }, [])
+  useEffect(() => {
+    if (!group?.code) return
+    const t = setInterval(() => api<{ group: Group | null }>('GET', '/api/group').then(async ({ group: g }) => {
+      const fresh = g?.added.filter(a => a.id > added.current) ?? []
+      if (fresh.length) {
+        added.current = fresh.at(-1)!.id
+        setCart(await api<Cart>('GET', '/api/cart')); setPreview(undefined)
+        for (const a of fresh) note(`${a.by} added ${a.quantity} × ${plain(a.dish)}.`)
+      }
+      setGroup(g ?? undefined)
+    }).catch(() => {}), 4000)
+    return () => clearInterval(t)
+  }, [group?.code, note])
+
   const showTicket = () => { if (!small()) setTicketOpen(true) }
 
   useEffect(() => {
@@ -84,6 +102,8 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
       throw e
     }
   })
+  const invite = () => work(async () => { added.current = 0; const { group: g } = await api<{ group: Group }>('POST', '/api/group', {}); added.current = g.added.at(-1)?.id ?? 0; setGroup(g) })
+  const uninvite = () => work(async () => { await api('DELETE', '/api/group'); setGroup(undefined) })
   const review = () => work(async () => setPreview(await api<Preview>('POST', '/api/cart/preview', {})))
   const placed = (o: Order) => { setOrder(o); setPreview(undefined); setCart(undefined); setPast(true) }
   const place = () => work(async () => {
@@ -158,7 +178,7 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
     {chatOpen && <div style={{ display: 'contents' }} inert={front}><Chat entries={entries} busy={talking || busy} ready={ready} replies={replies} waiting={!!preview} allergies={allergies} send={send} close={() => setChatOpen(false)} add={d => void add(d)}
       intro={`Hi${user.name ? ` ${user.name.split(' ')[0]}` : ''}, I’m Genie. Tell me what you feel like eating and I’ll find it${allergies.length ? `, with no ${allergies.join(' or ')}` : ''}.`}
       clear={() => work(async () => { await api('DELETE', '/api/chat'); setEntries([]) })} /></div>}
-    <Ticket cart={cart} preview={preview} order={order} isOpen={ticketOpen} setOpen={setTicketOpen} busy={busy || talking} safeNote={checked} review={review} edit={() => setPreview(undefined)}
+    <Ticket group={group} invite={invite} uninvite={uninvite} cart={cart} preview={preview} order={order} isOpen={ticketOpen} setOpen={setTicketOpen} busy={busy || talking} safeNote={checked} review={review} edit={() => setPreview(undefined)}
       place={place} cancel={cancel} restart={restart} note={note} setQuantity={(i: Item, q) => work(() => change(i.dish_id, q, 'set'))} />
     {panel && <Dialog close={() => setPanel(undefined)} key={panel.kind}>
       {panel.kind === 'profile' && <Profile user={user} close={() => setPanel(undefined)} saved={u => { setUser(u); setPreview(undefined); setPanel(undefined); void work(async () => setCart(await api<Cart>('GET', '/api/cart'))) }}
@@ -188,4 +208,5 @@ function MenuList({ id, add, close }: { id: string; add: (d: Dish) => void; clos
     {!!no.length && <details className="trace" style={{ marginTop: 18 }}><summary>{no.length} dishes left out for you</summary><ul className="menu">{no.map(d => <li key={d.dish_id} className="off"><div><b>{d.name}</b><small>{d.reason}</small></div></li>)}</ul></details>}</>
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+const friendOf = new URLSearchParams(location.search).get('group')
+createRoot(document.getElementById('root')!).render(friendOf ? <Friend code={friendOf} /> : <App />)

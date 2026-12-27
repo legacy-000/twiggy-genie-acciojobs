@@ -418,3 +418,13 @@ dialog header .btn{margin:0}
 .voice .fine{font-size:15px;line-height:1.35;opacity:.75;margin:0}
 .chat .foot .voice{grid-template-rows:auto minmax(0,1fr) auto auto auto}
 .round:disabled{opacity:.45}
+
+/* group orders */
+.friends{border-top:1px solid var(--pink-deep);padding-top:14px;display:grid;gap:10px}
+.friends .token{margin:0}
+.added{display:grid;gap:6px;margin-top:8px}
+.friend{height:100%;overflow:auto;padding:clamp(20px,5vw,56px) max(20px,calc(50% - 380px)) 80px}
+.friend h1{font-size:clamp(38px,6vw,64px);font-weight:500;letter-spacing:-.03em;line-height:1}
+.friend h2{margin-top:30px;font-size:26px;font-weight:600}
+.friend p{margin-top:10px}
+.friend .menu li{padding:12px 0;border-bottom:1px solid var(--line)}
