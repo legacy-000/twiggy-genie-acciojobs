@@ -4,12 +4,14 @@ import { allergenName, dietName, Profile, SignIn } from './Account.tsx'
 import { api, ApiError, chat, plain, rs, say, type Cart, type Dish, type Group, type Item, type Menu, type Order, type Preview, type User } from './api.ts'
 import { Chat, did, doing, type Entry } from './Chat.tsx'
 import { Credits, GenieMark, Heat, Mark } from './food.tsx'
+import { Connect } from './Connect.tsx'
 import { Friend } from './Friend.tsx'
 import { Home } from './Home.tsx'
 import { stepName, Ticket } from './Ticket.tsx'
 import type { Said, Talk } from './Voice.tsx'
 import './style.css'
 
+const connecting = new URLSearchParams(location.search).get('connect')
 const small = () => matchMedia('(max-width:820px)').matches
 const active = (o?: Order) => !!o && o.status !== 'DELIVERED' && o.status !== 'CANCELLED'
 type Panel = { kind: 'profile' } | { kind: 'credits' } | { kind: 'menu'; id: string } | { kind: 'swap'; dish: Dish }
@@ -18,6 +20,7 @@ function App() {
   const [user, setUser] = useState<User | null>()
   useEffect(() => { api<{ user: User }>('GET', '/api/me').then(r => setUser(r.user), () => setUser(null)) }, [])
   if (user === undefined) return null
+  if (user && connecting) return <Connect id={connecting} user={user} />
   return user ? <Shop key={user.email} user={user} setUser={setUser} /> : <SignIn done={setUser} />
 }
 

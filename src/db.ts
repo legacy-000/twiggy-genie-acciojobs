@@ -114,6 +114,11 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS group_items (
     id serial PRIMARY KEY, code text NOT NULL REFERENCES groups ON DELETE CASCADE, member_id text NOT NULL REFERENCES group_members ON DELETE CASCADE,
     dish_id text NOT NULL REFERENCES dishes, quantity int NOT NULL CHECK (quantity > 0))`,
+  // Assistants that connect by login, and the requests waiting for a yes. Only a hash of the one-time code is kept
+  `CREATE TABLE IF NOT EXISTS oauth_clients (id text PRIMARY KEY, data jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS oauth_requests (
+    id text PRIMARY KEY, client_id text NOT NULL REFERENCES oauth_clients ON DELETE CASCADE, redirect_uri text NOT NULL, challenge text NOT NULL, state text,
+    user_id uuid REFERENCES users ON DELETE CASCADE, code_hash text UNIQUE, expires_at timestamptz NOT NULL)`,
   // Genie's conversation, and the preview waiting for a yes
   `CREATE TABLE IF NOT EXISTS chats (
     user_id uuid PRIMARY KEY REFERENCES users ON DELETE CASCADE, messages jsonb NOT NULL, gate jsonb,

@@ -15,7 +15,7 @@ const commerce = new Commerce(db, await Catalog.load(db), Number(process.env.SIM
 const model = modelFromEnv()
 if (!model) console.log('No GEMINI_API_KEY: Genie chat is off, everything else works.')
 const port = Number(process.env.PORT) || 3000
-const server = createApp(db, commerce, model).listen(port, () => console.log(`Twiggy is running on port ${port}. MCP endpoint: /mcp`))
+const server = createApp(db, commerce, model, process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}`).listen(port, () => console.log(`Twiggy is running on port ${port}. MCP endpoint: /mcp`))
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
   server.close(() => void db.close().then(() => process.exit(0)))

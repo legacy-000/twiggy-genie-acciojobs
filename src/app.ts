@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { mcpAuthRouter } from '@modelcontextprotocol/sdk/server/auth/router.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { LanguageModel } from 'ai'
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express'
@@ -11,11 +12,12 @@ import { AppError } from './errors.ts'
 import { Genie } from './genie.ts'
 import { Groups } from './group.ts'
 import { createMcpServer } from './mcp.ts'
+import { OAuth } from './oauth.ts'
 
 const COOKIE = 'twiggy_session'
 const WEB = fileURLToPath(new URL('../web/dist', import.meta.url))
 
-export function createApp(db: Db, commerce: Commerce, model?: LanguageModel) {
+export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, publicUrl = 'http://localhost:3000') {
   const auth = new Auth(db), genie = new Genie(db, commerce, auth, model), app = express()
   app.disable('x-powered-by')
   app.set('trust proxy', 1) // Render puts one proxy in front of us
@@ -38,6 +40,14 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel) {
 
   // Does not touch the database: constant health checks would stop Neon from ever sleeping and use up its free hours
   app.get('/healthz', (_req, res) => { res.json({ ok: true }) })
+
+  // ---- assistants that connect by login instead of a pasted token ----
+  const origin = new URL(publicUrl).origin, oauth = new OAuth(db, auth, origin)
+  // Hosted assistants register for all their users from a few addresses, so the SDK's 20 an hour is too low
+  app.use(mcpAuthRouter({ provider: oauth, issuerUrl: new URL(origin), resourceServerUrl: new URL('/mcp', origin), resourceName: 'Twiggy', clientRegistrationOptions: { rateLimit: { max: 200 } } }) as unknown as RequestHandler)
+  app.get('/api/oauth/:id', session, async (req, res) => { res.json(await oauth.describe(String(req.params.id))) })
+  app.post('/api/oauth/:id', session, async (req, res) => { res.json(await oauth.answer(me(res), String(req.params.id), z.object({ allow: z.boolean() }).parse(req.body).allow)) })
+
   if (existsSync(WEB)) app.use(express.static(WEB))
   else app.get('/', (_req, res) => { res.json({ name: 'Twiggy Genie', mcp: '/mcp', get_a_test_token: 'POST /api/eval/token' }) })
 
@@ -133,7 +143,7 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel) {
   const mcpUser: RequestHandler = async (req, res, next) => {
     const user = await auth.userFor(bearer(req), ['mcp']) // header only: a browser cookie never reaches the tools
     if (!user) {
-      res.status(401).set('WWW-Authenticate', 'Bearer realm="twiggy"').json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Send a valid Twiggy token: Authorization: Bearer <token>. The README explains how to get one.' } })
+      res.status(401).set('WWW-Authenticate', `Bearer realm="twiggy", resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`).json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Send a valid Twiggy token: Authorization: Bearer <token>. The README explains how to get one.' } })
       return
     }
     res.locals.user = user
