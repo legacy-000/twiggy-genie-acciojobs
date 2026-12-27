@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, say, type User } from './api.ts'
 import { Photo } from './food.tsx'
+import { GoogleButton } from './Google.tsx'
 
 const DIETS = [['veg', 'Vegetarian'], ['eggetarian', 'Vegetarian and egg'], ['nonveg', 'Everything'], ['jain', 'Jain']] as const
 export const dietName = (d: string) => DIETS.find(x => x[0] === d)?.[1] ?? d
@@ -30,23 +31,31 @@ const read = (form: HTMLFormElement) => {
 }
 
 export function SignIn({ done }: { done: (u: User) => void }) {
-  const [joining, setJoining] = useState(false), [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const [google, setGoogle] = useState<{ credential: string; email: string; name: string }>(), [joining, setJoining] = useState(false), [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const submit = async (form: HTMLFormElement) => {
     const f = new FormData(form), login = { email: f.get('email'), password: f.get('password') }
     setBusy(true); setError('')
-    try { done((await api<{ user: User }>('POST', joining ? '/api/auth/signup' : '/api/auth/login', joining ? { ...login, name: f.get('name'), ...read(form) } : login)).user) }
+    try { if (google) return done((await api<{ user: User }>('POST', '/api/auth/google', { credential: google.credential, profile: { name: f.get('name'), ...read(form) } })).user); done((await api<{ user: User }>('POST', joining ? '/api/auth/signup' : '/api/auth/login', joining ? { ...login, name: f.get('name'), ...read(form) } : login)).user) }
     catch (e) { setError(say(e)); setBusy(false) }
+  }
+  const withGoogle = async (credential: string) => {
+    setError('')
+    try {
+      const r = await api<{ user?: User; email: string; name: string }>('POST', '/api/auth/google', { credential })
+      if (r.user) done(r.user); else { setGoogle({ credential, email: r.email, name: r.name }); setJoining(true) }
+    } catch (e) { setError(say(e)) }
   }
   return <main className="gate"><div className="shot"><Photo art="hero" /></div>
     <div className="pitch"><h1>Hungry? Just say so.</h1><p>Genie knows your diet and allergies, finds the dish, and orders only when you say yes.</p></div>
     <form onSubmit={e => { e.preventDefault(); void submit(e.currentTarget) }}><h2>{joining ? 'Create your account' : 'Log in to Twiggy'}</h2>
-      {joining && <label className="field">Your name<input name="name" maxLength={80} autoComplete="name" /></label>}
+      {joining && <label className="field">Your name<input name="name" maxLength={80} autoComplete="name" defaultValue={google?.name} /></label>}
+      {google ? <p>Signing up as {google.email} with Google.</p> : <><GoogleButton done={c => void withGoogle(c)} />
       <label className="field">Email<input name="email" type="email" required autoComplete="email" /></label>
-      <label className="field">Password<input name="password" type="password" required minLength={joining ? 8 : 1} autoComplete={joining ? 'new-password' : 'current-password'} placeholder={joining ? 'At least 8 characters' : ''} /></label>
+      <label className="field">Password<input name="password" type="password" required minLength={joining ? 8 : 1} autoComplete={joining ? 'new-password' : 'current-password'} placeholder={joining ? 'At least 8 characters' : ''} /></label></>}
       {joining && <Food />}
       {error && <p className="err" role="alert">{error}</p>}
       <button className="btn main" disabled={busy}>{joining ? 'Create account' : 'Log in'}</button>
-      <button className="link" type="button" onClick={() => { setJoining(!joining); setError('') }}>{joining ? 'I already have an account' : 'I’m new here'}</button><p><a href="/?partner">For restaurants and riders</a></p></form></main>
+      <button className="link" type="button" onClick={() => { setGoogle(undefined); setJoining(!joining); setError('') }}>{joining ? 'I already have an account' : 'I’m new here'}</button><p><a href="/?partner">For restaurants and riders</a></p></form></main>
 }
 
 export function Profile({ user, saved, close, logOut }: { user: User; saved: (u: User) => void; close: () => void; logOut: () => void }) {

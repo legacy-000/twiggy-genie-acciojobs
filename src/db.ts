@@ -125,7 +125,27 @@ const SCHEMA = [
     restaurant_id text REFERENCES restaurants, CHECK ((role='admin') = (restaurant_id IS NULL)), invite text UNIQUE, created_at timestamptz NOT NULL DEFAULT now())`,
   `CREATE UNIQUE INDEX IF NOT EXISTS one_manager ON staff (restaurant_id) WHERE role='manager'`,
   `CREATE TABLE IF NOT EXISTS staff_tokens (hash text PRIMARY KEY, staff_id uuid NOT NULL REFERENCES staff ON DELETE CASCADE, expires_at timestamptz NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS order_riders (order_id text PRIMARY KEY REFERENCES orders ON DELETE CASCADE, rider_id uuid NOT NULL REFERENCES staff ON DELETE CASCADE)`,
+  `ALTER TABLE orders ADD COLUMN IF NOT EXISTS live_eta timestamptz`,
+  // The primary key is what makes "one rider per order" true, whatever the code does
+  `CREATE TABLE IF NOT EXISTS deliveries (
+    order_id text PRIMARY KEY REFERENCES orders ON DELETE CASCADE, rider_id uuid NOT NULL REFERENCES staff, pickup_code text NOT NULL, drop_code text NOT NULL,
+    tries int NOT NULL DEFAULT 0, taken_at timestamptz NOT NULL, picked_up_at timestamptz, delivered_at timestamptz)`,
+  `CREATE INDEX IF NOT EXISTS deliveries_rider ON deliveries (rider_id)`,
+  // Who did what, and when. Rows can be added, never changed or removed, not even by our own code
+  `CREATE TABLE IF NOT EXISTS audit_log (
+    id bigserial PRIMARY KEY, at timestamptz NOT NULL, event text NOT NULL, order_id text, role text NOT NULL, staff_id uuid)`,
+  `CREATE INDEX IF NOT EXISTS audit_order ON audit_log (order_id, id)`,
+  `CREATE OR REPLACE FUNCTION audit_is_final() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the audit log cannot be changed'; END $$`,
+  `CREATE OR REPLACE TRIGGER audit_is_final BEFORE UPDATE OR DELETE ON audit_log FOR EACH ROW EXECUTE FUNCTION audit_is_final()`,
+  `CREATE OR REPLACE FUNCTION audit_order() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    IF TG_OP = 'INSERT' THEN INSERT INTO audit_log (at,event,order_id,role) VALUES (NEW.placed_at,'placed',NEW.id,'customer');
+    ELSIF OLD.cancelled_at IS NULL AND NEW.cancelled_at IS NOT NULL THEN INSERT INTO audit_log (at,event,order_id,role) VALUES (NEW.cancelled_at,'cancelled',NEW.id,'customer'); END IF;
+    RETURN NULL; END $$`,
+  `CREATE OR REPLACE TRIGGER audit_order AFTER INSERT OR UPDATE OF cancelled_at ON orders FOR EACH ROW EXECUTE FUNCTION audit_order()`,
+  // Google logins: an account has a password, a Google id, or neither (test accounts)
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub text UNIQUE`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS google_sub text UNIQUE`,
+  `ALTER TABLE staff ALTER COLUMN password_hash DROP NOT NULL`,
   `CREATE INDEX IF NOT EXISTS orders_restaurant ON orders (restaurant_id, placed_at DESC)`,
   // Genie's conversation, and the preview waiting for a yes
   `CREATE TABLE IF NOT EXISTS chats (

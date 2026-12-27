@@ -4,6 +4,7 @@ import { CITIES, distanceKm, readCity } from './catalog.ts'
 import { USER_COLUMNS, type User } from './commerce.ts'
 import type { Db } from './db.ts'
 import { AppError } from './errors.ts'
+import type { GoogleUser } from './google.ts'
 import { ALLERGENS, DIETS, readAllergens } from './safety.ts'
 
 const DAYS = 86_400_000
@@ -35,6 +36,7 @@ export const SignUp = z.object({
   ...profileFields, name: profileFields.name.default(''), allergens: allergens.default([]),
   lat: profileFields.lat.optional(), lng: profileFields.lng.optional(), budget: budget.default(null),
 })
+export const GoogleProfile = SignUp.omit({ email: true, password: true })
 export const LogIn = z.object({ email: z.string().max(200).transform(e => e.trim().toLowerCase()), password: z.string().max(200) })
 export const ProfileChange = z.object(profileFields).partial()
 
@@ -77,6 +79,20 @@ export class Auth {
     return user
   }
 
+  /** Finds or creates the account behind a verified Google login. Without a profile a new person gets undefined: diet and address are needed first. */
+  async google(g: GoogleUser, profile?: z.output<typeof GoogleProfile>): Promise<User | undefined> {
+    const find = async () => (await this.db.query<User>(`SELECT ${USER_COLUMNS} FROM users WHERE google_sub=$1`, [g.sub])).rows[0]
+    const known = await find()
+    if (known) return known
+    // Emails are not verified at sign-up, so joining the two could hand this person an account that someone else opened in their name
+    const { rows } = await this.db.query('SELECT 1 FROM users WHERE email=$1', [g.email])
+    if (rows.length) throw new AppError('email_taken', 'This email already has a Twiggy password. Log in with that instead.', 409)
+    if (!profile) return
+    const user = await this.insert({ ...profile, name: profile.name || g.name, ...point(profile.city, profile.lat, profile.lng), offers: true }, g.email, null, g.sub) ?? await find()
+    if (!user) throw new AppError('email_taken', 'This email is already registered. Log in instead.', 409)
+    return user
+  }
+
   /** A throwaway account for automated tests. It pays list prices, so totals can be checked against the dataset. */
   async evalUser(p: z.output<typeof EvalProfile>): Promise<User> {
     return (await this.insert({ name: 'Test user', diet: p.diet, allergens: p.allergens, city: p.city, address: `City centre, ${p.city}`, ...point(p.city), budget: p.budget ?? null, offers: false }))!
@@ -91,11 +107,11 @@ export class Auth {
     }
   }
 
-  private async insert(p: { name: string; diet: string; allergens: string[]; city: string; address: string; lat: number; lng: number; budget: number | null; offers: boolean }, email: string | null = null, password: string | null = null) {
+  private async insert(p: { name: string; diet: string; allergens: string[]; city: string; address: string; lat: number; lng: number; budget: number | null; offers: boolean }, email: string | null = null, password: string | null = null, sub: string | null = null) {
     const { rows } = await this.db.query<User>(
-      `INSERT INTO users (id,email,password_hash,name,diet,allergens,city,address,lat,lng,budget,offers_enabled)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (email) DO NOTHING RETURNING ${USER_COLUMNS}`,
-      [randomUUID(), email, password, p.name, p.diet, p.allergens, p.city, p.address, p.lat, p.lng, p.budget, p.offers])
+      `INSERT INTO users (id,email,password_hash,name,diet,allergens,city,address,lat,lng,budget,offers_enabled,google_sub)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT DO NOTHING RETURNING ${USER_COLUMNS}`,
+      [randomUUID(), email, password, p.name, p.diet, p.allergens, p.city, p.address, p.lat, p.lng, p.budget, p.offers, sub])
     return rows[0]
   }
 

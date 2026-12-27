@@ -26,7 +26,7 @@ test('an order reaches its own restaurant and rider, and nobody else', async () 
   assert.deepEqual([seen.orders[0].order_id, seen.orders[0].customer, seen.orders[0].items[0].quantity, seen.orders[0].total], [order.order_id, 'Asha', 2, order.total])
   assert.ok(!/Private|Hidden Lane|secret@|peanut/i.test(JSON.stringify(seen))) // nothing private crosses over
   assert.equal((await board(other)).orders.length, 0)
-  assert.equal((await board(rider)).orders.length, 0)
+  assert.deepEqual((await board(rider)).orders.map((o: any) => [o.order_id, o.rider_id]), [[order.order_id, null]]) // waiting for anyone
 
   const riderId = seen.riders[0].id, path = `/api/partner/orders/${order.order_id}/rider`
   assert.equal((await s.post(path, { rider_id: riderId }, other)).status, 404)
@@ -36,8 +36,7 @@ test('an order reaches its own restaurant and rider, and nobody else', async () 
   assert.deepEqual(counts.sort(), [0, 1])
   assert.equal((await board(rider)).invite, null)
   s.skip(60)
-  assert.equal((await board(mine)).orders[0].status, 'DELIVERED')
-  assert.equal((await s.post(path, { rider_id: riderId }, mine)).status, 409)
+  assert.equal((await board(mine)).orders[0].status, 'PREPARING') // a person has it, so the clock no longer delivers it
 })
 
 test('staff and customer logins do not mix, and a restaurant has one manager', async () => {
@@ -57,7 +56,7 @@ test('the admin sees totals, nobody can register as one, and it holds no persona
   await new Partners(s.db, s.commerce).seedAdmin()
   const admin = cookieOf(await s.post('/api/partner/login', { email: 'admin@demo.test', password: 'twiggy-demo' })), { admin: m } = await board(admin)
   assert.deepEqual([m.orders, m.cancelled, m.sales, m.average_order], [1, 0, m.top[0].sales, m.sales])
-  assert.deepEqual([m.stages, m.top[0].name, m.riders], [[{ status: 'DELIVERED', n: 1 }], 'Sweet Corner 85', 2])
+  assert.deepEqual([m.stages, m.top[0].name, m.riders], [[{ status: 'PREPARING', n: 1 }], 'Sweet Corner 85', 2])
   assert.ok(!/Asha|Hidden|@|TG[A-Z0-9]{8}/.test(JSON.stringify(m)))
   assert.equal((await s.post('/api/partner/orders/TG22222222/rider', { rider_id: crypto.randomUUID() }, admin)).status, 403)
   assert.equal((await register('admin', 'a@example.com', {})).status, 404)

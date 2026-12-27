@@ -16,7 +16,7 @@ These three log in at `/?partner` instead:
 | Email | Password | Sees |
 |---|---|---|
 | `restaurant@demo.test` | `twiggy-demo` | Orders placed at Sweet Corner 85, and its riders |
-| `rider@demo.test` | `twiggy-demo` | Only the deliveries given to them |
+| `rider@demo.test` | `twiggy-demo` | Requests at that restaurant, and their own deliveries |
 | `admin@demo.test` | `twiggy-demo` | Totals for all of Twiggy, no customer details |
 
 Reviewers share these two, so you may see someone else's cart or chat. Signing up takes a minute and gives you your own; any email works, and nothing is sent to it.
@@ -39,7 +39,9 @@ For the MCP server, see [Get a test token](#get-a-test-token).
 | Bonus: Hinglish | Done | `src/consent.ts` |
 | Bonus: suggestions by time of day | Done; weather is not used | `web/src/Home.tsx` |
 | Bonus: group orders, where friends add dishes from a shared link | Done | `src/group.ts`, `web/src/Friend.tsx` |
-| Ours: restaurant, rider and admin panels at `/?partner` | Done. Orders still move on by themselves, and nobody checks that a manager owns the restaurant | `src/partners.ts`, `web/src/Partner.tsx` |
+| Ours: restaurant, rider and admin panels at `/?partner` | Done. Nobody checks that a manager owns the restaurant | `src/partners.ts`, `web/src/Partner.tsx` |
+| Ours: riders take requests, with a code at pickup and at the door, and a log of every step | Done. If no rider takes an order, the simulator delivers it. The rider on the map is always simulated | `src/deliveries.ts` |
+| Ours: Google login | Built and tested with our own signed tokens. Shows once `GOOGLE_CLIENT_ID` is set; not yet tried with Google itself | `src/google.ts` |
 | Ours: assistants connect by login (OAuth), as well as by token | Done, tested with the official MCP client, not yet with Claude or Cursor | `src/oauth.ts` |
 | Ours: ask where the rider is, with a map | Done, with a simulated rider | `src/commerce.ts`, `web/src/RiderMap.tsx` |
 | Ours: complaints with a number to ask about later | Done; recorded only, there is no support team or refund | `src/commerce.ts` |

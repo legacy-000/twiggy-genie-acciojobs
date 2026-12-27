@@ -13,5 +13,7 @@ services:
         sync: false
       - key: NVIDIA_API_KEY # optional last backup: leave it empty to go without
         sync: false
+      - key: GOOGLE_CLIENT_ID # optional: leave it empty to go without Google login
+        sync: false
       - key: SIM_SPEED
         value: "10"

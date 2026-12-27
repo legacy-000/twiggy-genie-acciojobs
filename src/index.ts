@@ -3,6 +3,7 @@ import { Auth } from './auth.ts'
 import { Catalog } from './catalog.ts'
 import { Commerce } from './commerce.ts'
 import { openDb } from './db.ts'
+import { Google } from './google.ts'
 import { modelFromEnv } from './model.ts'
 import { Partners } from './partners.ts'
 
@@ -19,7 +20,7 @@ await partners.seedAdmin()
 const model = modelFromEnv()
 if (!model) console.log('No GEMINI_API_KEY: Genie chat is off, everything else works.')
 const port = Number(process.env.PORT) || 3000
-const server = createApp(db, commerce, model, process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}`).listen(port, () => console.log(`Twiggy is running on port ${port}. MCP endpoint: /mcp`))
+const server = createApp(db, commerce, model, process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}`, process.env.GOOGLE_CLIENT_ID ? new Google(process.env.GOOGLE_CLIENT_ID) : undefined).listen(port, () => console.log(`Twiggy is running on port ${port}. MCP endpoint: /mcp`))
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
   server.close(() => void db.close().then(() => process.exit(0)))

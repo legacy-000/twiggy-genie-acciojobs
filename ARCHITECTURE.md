@@ -39,8 +39,9 @@ erDiagram
   orders ||--o{ complaints : "has problems"
   users ||--o| chats : "talks in"
   restaurants ||--o{ staff : employs
-  orders ||--o| order_riders : "is carried by"
-  staff ||--o{ order_riders : delivers
+  orders ||--o| deliveries : "is carried by"
+  staff ||--o{ deliveries : takes
+  orders ||--o{ audit_log : "is recorded in"
   users ||--o{ groups : hosts
   groups ||--o{ group_members : "is joined by"
   group_members ||--o{ group_items : adds
@@ -87,6 +88,12 @@ Other assistants hold their own id, so for them the second lock depends on the a
 **Assistants can connect by login.** The MCP SDK handles the OAuth protocol, with PKCE. We store the request, ask the user on our own page, and issue the same kind of token as before, so nothing behind `/mcp` had to change. An assistant can call itself anything, so the page also shows the address that access is sent to.
 
 **Staff are not users.** Restaurant managers, riders and the admin have their own table, tokens and cookie, so a staff login can never act as a customer, or the other way round. Every query is limited to the staff member's own restaurant. Anyone can claim a free restaurant in this demo, so panels show a first name and the dishes, never an email, address or allergy. The admin sees only totals and cannot be registered.
+
+**Two riders cannot take the same order.** Taking one locks the rider, then the order, in a single transaction, and the order id is the primary key of `deliveries`. So the first tap wins, a rider cannot hold two orders, and a pickup and a cancellation at the same moment cannot both succeed. Once a rider has an order, codes move it along instead of the clock: the restaurant's at pickup, the customer's at the door. Five wrong tries replace a code. Orders from automated test accounts are never offered to riders.
+
+**The log cannot be edited.** `audit_log` is written in the same transaction as the change it describes, and a database trigger refuses updates and deletes.
+
+**Google login checks Google's signed token (a JWT):** the signature, that it was made for this app, its expiry and that the email is confirmed. After that we issue our own random token, as with a password, because it can be revoked at once and a JWT cannot. An email that already has a password is never joined to a Google login, since we do not verify emails.
 
 ## Trade-offs
 

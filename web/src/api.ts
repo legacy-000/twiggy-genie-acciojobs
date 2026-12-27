@@ -9,7 +9,7 @@ export interface Preview extends Cart { confirmation_id?: string; second?: strin
 export interface Added { id: number; by: string; dish: string; quantity: number }
 export interface Group { code: string; restaurant: string; members: string[]; added: Added[] }
 export interface Rider { lat: number; lng: number; distance_km: number; minutes_away: number; from: { lat: number; lng: number }; to: { lat: number; lng: number } }
-export interface Order { order_id: string; status: string; restaurant: { restaurant_id: string; name: string }; items: Item[]; subtotal: number; discount: number; total: number; delivery_address: string; placed_at: string; minutes_left: number; can_cancel: boolean; rider: Rider | null }
+export interface Order { order_id: string; status: string; restaurant: { restaurant_id: string; name: string }; items: Item[]; subtotal: number; discount: number; total: number; delivery_address: string; placed_at: string; minutes_left: number; can_cancel: boolean; rider: Rider | null; delivery?: { rider: string; code: string | null; picked_up_at: string | null } | null }
 export interface Menu { restaurant: Restaurant; dishes: Dish[]; not_suitable_for_you: { dish_id: string; name: string; reason: string }[] }
 export interface Search { total_found: number; restaurants: Found[]; hidden_for_safety: { dishes: number; reasons: string[] } }
 export type ChatEvent =

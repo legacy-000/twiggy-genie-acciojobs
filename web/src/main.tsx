@@ -153,7 +153,7 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
           if (e.name === 'add_to_cart') { result.preview = undefined; setCart(d); setPreview(undefined); setOrder(undefined); showTicket() }
           if (e.name === 'preview_order') { result.preview = d; setCart(d); setPreview(d); setOrder(undefined); showTicket() }
           if (e.name === 'place_order') { if (d.order) { result.placed = true; placed(d.order); showTicket() } else setPreview(p => p && { ...p, confirmation_id: undefined, second: d.reasons }) }
-          if (e.name === 'track_order' || e.name === 'cancel_order') { setOrder(d); setPreview(undefined) }
+          if (e.name === 'track_order' || e.name === 'cancel_order') { setOrder(p => (p?.order_id === d.order_id ? { ...d, delivery: p!.delivery } : d)); setPreview(undefined) }
         }
       })
     } catch (e) { result.failed = true; result.text = say(e); onText?.(`${text ? ' ' : ''}${say(e)}`); note(say(e), true) }

@@ -5,24 +5,26 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { LanguageModel } from 'ai'
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express'
 import { z } from 'zod'
-import { Auth, EvalProfile, JoinGroup, LogIn, ProfileChange, SignUp, type TokenKind } from './auth.ts'
+import { Auth, EvalProfile, GoogleProfile, JoinGroup, LogIn, ProfileChange, SignUp, type TokenKind } from './auth.ts'
 import { Commerce, ISSUES, MAX_QUANTITY, type User } from './commerce.ts'
 import type { Db } from './db.ts'
+import { Deliveries } from './deliveries.ts'
 import { AppError } from './errors.ts'
+import { Google } from './google.ts'
 import { Genie } from './genie.ts'
 import { Groups } from './group.ts'
 import { createMcpServer } from './mcp.ts'
 import { OAuth } from './oauth.ts'
-import { Partners, RegisterRestaurant, RegisterRider, type Login, type Staff } from './partners.ts'
+import { GoogleStaff, Partners, RegisterRestaurant, RegisterRider, type Login, type Staff } from './partners.ts'
 
 const COOKIE = 'twiggy_session'
 const WEB = fileURLToPath(new URL('../web/dist', import.meta.url))
 
-export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, publicUrl = 'http://localhost:3000') {
-  const auth = new Auth(db), genie = new Genie(db, commerce, auth, model), app = express()
+export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, publicUrl = 'http://localhost:3000', google?: Google) {
+  const deliveries = new Deliveries(db, commerce), auth = new Auth(db), genie = new Genie(db, commerce, auth, model), app = express()
   app.disable('x-powered-by')
   app.set('trust proxy', 1) // Render puts one proxy in front of us
-  app.use((_req, res, next) => { res.set({ 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' }); next() })
+  app.use((_req, res, next) => { res.set({ 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' }); next() })
   app.use(express.json({ limit: '100kb' }))
 
   const bearer = (req: Request) => /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1]
@@ -60,6 +62,18 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
   }
   app.post('/api/auth/signup', limit(20, byIp), async (req, res) => startSession(req, res.status(201), await auth.signUp(SignUp.parse(req.body))))
   app.post('/api/auth/login', limit(20, byIp), async (req, res) => startSession(req, res, await auth.logIn(LogIn.parse(req.body))))
+  // ---- Google login, when a client id is set. The profile comes along only the first time ----
+  const Credential = z.object({ credential: z.string().max(4000) })
+  const googleUser = (req: Request) => {
+    if (!google) throw new AppError('google_off', 'Google login is not set up here.', 404)
+    return google.verify(Credential.parse(req.body).credential)
+  }
+  app.get('/api/config', (_req, res) => { res.json({ google_client_id: google?.clientId ?? null }) })
+  app.post('/api/auth/google', limit(20, byIp), async (req, res) => {
+    const g = await googleUser(req), user = await auth.google(g, GoogleProfile.optional().parse(req.body.profile))
+    if (user) await startSession(req, res, user)
+    else res.json({ needs_profile: true, email: g.email, name: g.name })
+  })
   app.post('/api/auth/logout', session, async (req, res) => {
     await auth.revoke((bearer(req) ?? cookie(req))!)
     res.clearCookie(COOKIE, { path: '/' }).status(204).end()
@@ -99,7 +113,7 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
   app.get('/api/orders/:id', anyone, async (req, res) => { res.json(await commerce.track(me(res), id(req))) })
   // Server-sent events: the order now, then again whenever something about it changes. Cancelling from another assistant shows up too
   app.get('/api/orders/:id/events', session, limit(60, (_req, res) => me(res).id), async (req, res) => {
-    const user = me(res), first = await commerce.track(user, id(req))
+    const user = me(res), look = async (orderId: string) => ({ ...(await commerce.track(user, orderId)), delivery: await deliveries.forCustomer(user, orderId) }), first = await look(id(req))
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' }).flushHeaders()
     const ends = Date.now() + 20 * 60_000 // then the browser reconnects by itself, which checks the login again
     let sent = ''
@@ -109,7 +123,7 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
       sent = now
       if (order.status === 'DELIVERED' || order.status === 'CANCELLED' || Date.now() > ends) break
       await new Promise(ok => setTimeout(ok, 1500))
-      order = await commerce.track(user, first.order_id).catch(() => order) // a database hiccup is retried on the next round
+      order = await look(first.order_id).catch(() => order) // a database hiccup is retried on the next round
     }
     res.end()
   })
@@ -145,9 +159,16 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
   app.post('/api/partner/restaurant', door, async (req, res) => enter(req, res.status(201), await partners.registerRestaurant(RegisterRestaurant.parse(req.body))))
   app.post('/api/partner/rider', door, async (req, res) => enter(req, res.status(201), await partners.registerRider(RegisterRider.parse(req.body))))
   app.post('/api/partner/login', door, async (req, res) => { const { email, password } = LogIn.parse(req.body); await enter(req, res, await partners.logIn(email, password)) })
+  app.post('/api/partner/google', door, async (req, res) => { const g = await googleUser(req); await enter(req, res, await partners.google(g, GoogleStaff.parse(req.body))) })
   app.post('/api/partner/logout', async (req, res) => { await partners.logOut(cookie(req, STAFF)); res.clearCookie(STAFF, { path: '/api/partner' }).status(204).end() })
   app.get('/api/partner', staff, async (_req, res) => { res.json(res.locals.staff.role === 'admin' ? { admin: await partners.metrics() } : await partners.board(desk(res))) })
-  app.post('/api/partner/orders/:id/rider', staff, inRestaurant, async (req, res) => { await partners.assign(desk(res), id(req), z.object({ rider_id: z.uuid() }).parse(req.body).rider_id); res.status(204).end() })
+  app.post('/api/partner/orders/:id/rider', staff, inRestaurant, async (req, res) => { await deliveries.assign(desk(res), id(req), z.object({ rider_id: z.uuid() }).parse(req.body).rider_id); res.status(204).end() })
+  app.post('/api/partner/orders/:id/take', staff, inRestaurant, async (req, res) => { await deliveries.take(desk(res), id(req)); res.status(204).end() })
+  app.post('/api/partner/orders/:id/release', staff, inRestaurant, async (req, res) => { await deliveries.release(desk(res), id(req)); res.status(204).end() })
+  // Slow enough that a four-digit code cannot be guessed, also because five wrong tries replace it
+  const guesses = limit(10, (_req, res) => desk(res).id), codeIn = (req: Request) => z.object({ code: z.string().trim().max(10) }).parse(req.body).code
+  app.post('/api/partner/orders/:id/pickup', staff, inRestaurant, guesses, async (req, res) => { await deliveries.pickUp(desk(res), id(req), codeIn(req)); res.status(204).end() })
+  app.post('/api/partner/orders/:id/deliver', staff, inRestaurant, guesses, async (req, res) => { await deliveries.deliver(desk(res), id(req), codeIn(req)); res.status(204).end() })
 
   // ---- Genie: one JSON event per line, as they happen ----
   app.get('/api/chat', session, async (_req, res) => { res.json({ ready: !!genie.model, messages: await genie.history(me(res)) }) })

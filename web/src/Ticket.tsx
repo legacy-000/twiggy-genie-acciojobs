@@ -100,6 +100,7 @@ function Placed({ order: o, cancel, restart, note, busy }: Props & { order: Orde
   const step = STEPS.findIndex(s => s[0] === o.status)
   return <><h2>{o.restaurant.name}</h2><p className="sub">About {o.minutes_left} min left</p>
     <div className="stamp hit">Placed<small>{new Date(o.placed_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</small></div>{o.rider ? <RiderMap rider={o.rider} /> : <Road step={step} />}
+    {o.delivery?.code && <div className="handover"><p>{o.delivery.rider} is {o.delivery.picked_up_at ? 'bringing your food' : 'picking up your food'}. Give this code only when you have it in your hands.</p><b>{o.delivery.code}</b></div>}
     <ol className="track">{STEPS.map(([k, name, text], i) => <li key={k} className={i < step ? 'past' : i === step ? 'now' : ''} aria-current={i === step ? 'step' : undefined}>{name}{i === step && <small>{text}</small>}</li>)}</ol>
     <Rows items={o.items} /><dl className="sum"><Sum c={o} /></dl>
     {o.can_cancel && <div className="acts"><button className="btn" onClick={cancel} disabled={busy}>Cancel order</button></div>}

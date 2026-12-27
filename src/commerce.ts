@@ -22,6 +22,8 @@ export interface OrderRow {
   id: string; restaurant_id: string; subtotal: number; discount: number; total: number; address: string; eta_minutes: number
   lat: number | null; lng: number | null
   placed_at: Date; accepted_at: Date; preparing_at: Date; out_at: Date; delivered_at: Date; cancelled_at: Date | null
+  /** Set while a real rider has the order: the expected arrival, since delivered_at is then decided at the door. */
+  live_eta: Date | null
 }
 
 export class Commerce {
@@ -29,7 +31,7 @@ export class Commerce {
     private readonly db: Db,
     readonly catalog: Catalog,
     /** How much faster than real life orders move. */
-    private readonly simSpeed = 10,
+    readonly simSpeed = 10,
     readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -161,7 +163,7 @@ export class Commerce {
   /** Where a stored order is right now. */
   progress(o: OrderRow) {
     const status = statusAt(o, this.now()), done = status === 'DELIVERED' || status === 'CANCELLED'
-    return { status, minutes_left: done ? 0 : Math.max(1, Math.ceil(((o.delivered_at.getTime() - this.now().getTime()) * this.simSpeed) / 60_000)) }
+    return { status, minutes_left: done ? 0 : Math.max(1, Math.ceil((((o.live_eta ?? o.delivered_at).getTime() - this.now().getTime()) * this.simSpeed) / 60_000)) }
   }
 
   /** Without an id, the most recent order. */
@@ -180,7 +182,9 @@ export class Commerce {
       const o = await this.orderView(sql, u.id, orderId)
       if (o.status === 'CANCELLED') throw new AppError('already_cancelled', `Order ${orderId} is already cancelled.`, 409)
       if (!o.can_cancel) throw new AppError('too_late_to_cancel', `Order ${orderId} is ${o.status === 'DELIVERED' ? 'already delivered' : 'out for delivery'}, so it can no longer be cancelled.`, 409)
-      await sql.query('UPDATE orders SET cancelled_at=$2 WHERE id=$1', [orderId, this.now()])
+      // Checked again in the update itself: a rider may have picked the food up a moment ago
+      const { rows } = await sql.query('UPDATE orders SET cancelled_at=$2 WHERE id=$1 AND out_at>$2 RETURNING id', [orderId, this.now()])
+      if (!rows.length) throw new AppError('too_late_to_cancel', `Order ${orderId} is out for delivery, so it can no longer be cancelled.`, 409)
       return this.orderView(sql, u.id, orderId)
     })
   }
@@ -328,7 +332,7 @@ export class Commerce {
 
 /** A pretend rider, as far along the straight line to the user as the delivery time says. Like the status, it needs no background job. */
 function riderAt(o: OrderRow, from: { lat: number; lng: number }, to: { lat: number; lng: number }, now: Date) {
-  const part = Math.min(1, (now.getTime() - o.out_at.getTime()) / Math.max(1, o.delivered_at.getTime() - o.out_at.getTime()))
+  const part = Math.min(1, (now.getTime() - o.out_at.getTime()) / Math.max(1, (o.live_eta ?? o.delivered_at).getTime() - o.out_at.getTime()))
   const spot = { lat: from.lat + (to.lat - from.lat) * part, lng: from.lng + (to.lng - from.lng) * part }
   return {
     simulated: true as const, lat: Number(spot.lat.toFixed(5)), lng: Number(spot.lng.toFixed(5)), distance_km: Number(distanceKm(spot, to).toFixed(1)),
