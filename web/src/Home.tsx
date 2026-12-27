@@ -35,8 +35,9 @@ export function Home({ user, add, open, onScroll, credits }: Props) {
       </nav>
       <div className="hero">
         {shot && <div className="shot" key={shot}><Photo art={shot} /></div>}
+        {!shot && main && <div className="drawn" aria-hidden="true"><Photo name={main.d.name} /></div>}
         {shot && <div className="vapour" aria-hidden="true"><i /><i /><i /></div>}
-        <h2>{pick && main ? plain(main.d.name) : cat ? theme.head : now.greeting}</h2>
+        <h2>{pick && main ? plain(main.d.name) : cat || (main && main.r.cuisine !== now.cuisine) ? theme.head : now.greeting}</h2>
         {error ? <p role="alert">{error}</p> : !all ? <p>Finding what’s open near you</p>
           : main ? <p>{pick ? `From ${main.r.name}, rated ${main.r.rating}` : theme.line}. At your door in about {main.d.eta_minutes} minutes.</p>
             : <p>Nothing here suits your diet and allergies right now. Try another category.</p>}
@@ -47,11 +48,11 @@ export function Home({ user, add, open, onScroll, credits }: Props) {
       </div>
       {!!deals.length && <section className="shelf"><h3>{cat ? 'On offer today' : 'Offers near you'}</h3><p>Taken off your total by itself. No codes.</p>
         <ul className="offers">{deals.map(r => { const [big, rest] = r.offer!.split(' from '); return <li key={r.restaurant_id}>
-          <button className="offer" onClick={() => open(r.restaurant_id)}><Photo art={artOf(r)} name={r.name} /><span className="big">{big}</span>
+          <button className="offer" onClick={() => open(r.restaurant_id)}><Photo art={artOf(r)} name={r.cuisine} /><span className="big">{big}</span>
             <span className="info"><b>{r.name}</b><span>{r.cuisine}, rated {r.rating}</span><span>From {rest}</span></span></button></li> })}</ul></section>}
       {!!places.length && <section className="shelf"><h3>{cat ? 'Places near you' : `Popular in ${user.city}`}</h3><p>Open now, highest rated first.{all && !!all.hidden_for_safety.dishes && ` ${all.hidden_for_safety.dishes.toLocaleString('en-IN')} dishes are hidden for you: ${all.hidden_for_safety.reasons.join(', ')}.`}</p>
         <ul className="spots">{places.slice(0, 12).map(r => <li key={r.restaurant_id}><button className="spot" onClick={() => open(r.restaurant_id)}>
-          {artOf(r) ? <span className="thumb"><Photo art={artOf(r)} /></span> : <span className="thumb none" aria-hidden="true">{r.name[0]}</span>}
+          <span className="thumb"><Photo art={artOf(r)} name={r.cuisine} /></span>
           <span className="what"><b>{r.name}</b><span>{r.cuisine}, about {r.eta_minutes} min</span>{r.offer && <em>{r.offer}</em>}</span>
           <span className="rate">{r.rating}<small>rated</small></span></button></li>)}</ul></section>}
     </section>

@@ -27,7 +27,7 @@ export function Partner() {
   if ('admin' in board) return <Admin m={board.admin} logOut={logOut} error={error || lost} />
   const manager = board.me.role === 'manager', pool = manager ? [] : board.orders.filter(o => !o.rider_id), live = board.orders.filter(o => !pool.includes(o) && !['DELIVERED', 'CANCELLED'].includes(o.status)), past = board.orders.filter(o => !live.includes(o) && !pool.includes(o))
   const step = (o: Order, action: string, body = {}) => act(api('POST', `/api/partner/orders/${o.order_id}/${action}`, body))
-  const list = (orders: Order[]) => <ul className="jobs">{orders.map(o => <li key={o.order_id}>
+  const list = (orders: Order[], done = false) => <ul className={done ? 'jobs done' : 'jobs'}>{orders.map(o => <li key={o.order_id}>
     <div><h3>{stepName(o.status)}{o.minutes_left ? `, ${o.minutes_left} min left` : ''}</h3><p>{o.items.map(i => `${i.quantity} × ${plain(i.name)}`).join(', ')}</p>
       <small>{o.customer}, {rs(o.total)}, order {o.order_id}, {time(o.placed_at)}</small>
       {o.complaints.map(c => <p className="err" key={c.complaint_id}>Complaint {c.complaint_id}: {c.issue.replace(/_/g, ' ')}</p>)}
@@ -45,14 +45,14 @@ export function Partner() {
     <h2>{manager ? 'Orders now' : 'Your deliveries'}</h2>{live.length ? list(live) : <p>{manager ? 'No orders right now. New ones appear here by themselves.' : 'Nothing yet. Take a request above, or your manager can give you one.'}</p>}
     {manager && <><h2>Your riders</h2><p>{board.riders.length ? board.riders.map(r => r.name).join(', ') : 'None yet.'}</p><p>To add one, give them this code. They register at {location.host}/?partner.</p><code className="token">{board.invite}</code></>}
     {manager && <><h2>Menu, offer and reviews</h2><Kitchen /></>}
-    {!!past.length && <><h2>Finished</h2>{list(past)}</>}
+    {!!past.length && <><h2>Finished</h2>{list(past, true)}</>}
     <p className="fine">An order that no rider takes is delivered by the simulator. Customers’ addresses are never shown here.</p></main>
 }
 
 /** Every number on one page, refreshed as orders come in. */
 function Admin({ m, logOut, error }: { m: Metrics; logOut: ReactNode; error: string }) {
   const stage = (s: string) => m.stages.find(x => x.status === s)?.n ?? 0, most = Math.max(1, ...m.stages.map(s => s.n))
-  const facts: [string, string | number][] = [['Orders', m.orders], ['Last 24 hours', m.today], ['Sales', rs(m.sales)], ['Average order', rs(m.average_order)], ['Customers', m.customers], ['Rating', m.rating.n ? `${m.rating.average} of 5` : 'None yet'], ['Restaurants signed up', m.restaurants], ['Riders', m.riders], ['Group orders', m.groups], ['Delivered with a code', m.by_code], ['Wait for a rider', m.wait_seconds === null ? 'None yet' : `${m.wait_seconds} s`], ['Time on the road', m.ride_seconds === null ? 'None yet' : `${m.ride_seconds} s`], ['Wrong codes', m.wrong_codes]]
+  const facts: [string, string | number][] = [['Orders', m.orders], ['Last 24 hours', m.today], ['Sales', rs(m.sales)], ['Average order', rs(m.average_order)], ['Customers', m.customers], ['Rating', m.rating.n ? `${m.rating.average} of 5` : 'None yet'], ['Restaurants', m.restaurants], ['Riders', m.riders], ['Group orders', m.groups], ['Code deliveries', m.by_code], ['Wait for a rider', m.wait_seconds === null ? 'None yet' : `${m.wait_seconds} s`], ['Time on the road', m.ride_seconds === null ? 'None yet' : `${m.ride_seconds} s`], ['Wrong codes', m.wrong_codes]]
   return <main className="friend partner"><h1>All of Twiggy</h1><p>Updates by itself. Totals only, no customer details. {logOut}</p>{error && <p className="err" role="alert">{error}</p>}
     <dl className="facts9">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     <h2>Where orders are</h2><ul className="bars">{['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'].map(s => <li key={s}><span>{stepName(s)}</span><i style={{ width: `${(stage(s) / most) * 100}%` }} /><b>{stage(s)}</b></li>)}</ul>

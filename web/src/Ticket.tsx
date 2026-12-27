@@ -31,7 +31,7 @@ export function Ticket(p: Props) {
         {order ? <Placed {...p} order={order} key={order.order_id} /> : preview ? <Check {...p} preview={preview} /> : <Edit {...p} />}
       </div>
       <div className="counter" aria-hidden="true"><div className="slab">{!gone && items.slice(0, 4).map(i => <figure key={i.dish_id}>
-        <div className="dishplate"><span><Photo art={artFor(i.name)} /></span></div>
+        <div className="dishplate"><span><Photo art={artFor(i.name)} name={i.name} /></span></div>
         {cooking && <svg className="steam" viewBox="0 0 60 60"><path d="M14 56q-12-14 0-27t0-26" /><path d="M42 56q-12-14 0-27t0-26" /></svg>}
         {i.quantity > 1 && <b>{i.quantity}</b>}</figure>)}</div></div>
     </div>
@@ -69,7 +69,7 @@ function Edit(p: Props) {
 function Check({ preview: v, edit, place, busy, safeNote }: Props & { preview: Preview }) {
   return <><h2>{v.second ? 'Please confirm again' : 'Check your order'}</h2><p className="sub">{v.restaurant!.name}</p><Rows items={v.items} />
     <dl className="sum"><div><dt>Deliver to</dt><dd>{v.delivery_address}</dd></div><div><dt>Arrives in</dt><dd>About {v.eta_minutes} min</dd></div>
-      <div><dt>Checked for</dt><dd>{safeNote}</dd></div><Sum c={v} /></dl>
+      {safeNote !== 'Nothing to avoid' && <div><dt>Checked for</dt><dd>{safeNote}</dd></div>}<Sum c={v} /></dl>
     {v.second ? <p className="warn">Look again: {v.second.join(' and ')}.</p> : v.over_budget_by > 0 && <p className="warn">{rs(v.over_budget_by)} over your usual {rs(v.budget!)}</p>}
     <div className="acts"><button className="btn main" onClick={place} disabled={busy}>{v.second ? 'Yes, place for' : 'Place order for'} {rs(v.total)}</button><button className="btn" onClick={edit} disabled={busy}>Change order</button></div>
     <p className="fine">This preview is valid for 10 minutes. Pay on delivery: this is a demo, so no money is taken.</p></>

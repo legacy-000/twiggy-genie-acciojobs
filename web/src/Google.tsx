@@ -15,6 +15,6 @@ let listener: ((credential: string) => void) | undefined
 export function GoogleButton({ done }: { done: (credential: string) => void }) {
   const box = useRef<HTMLDivElement>(null)
   listener = done
-  useEffect(() => { load().then(id => { if (id && box.current) id.renderButton(box.current, { theme: 'filled_black', size: 'large', text: 'continue_with' }) }, () => {}) }, [])
-  return <div className="google" ref={box} />
+  useEffect(() => { load().then(id => { if (id && box.current) id.renderButton(box.current, { theme: 'filled_black', size: 'large', text: 'continue_with', width: Math.min(400, box.current.clientWidth) }) }, () => {}) }, [])
+  return <><div className="google" ref={box} /><p className="or">or use your email</p></>
 }

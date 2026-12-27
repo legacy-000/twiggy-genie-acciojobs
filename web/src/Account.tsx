@@ -48,8 +48,9 @@ export function SignIn({ done }: { done: (u: User) => void }) {
   return <main className="gate"><div className="shot"><Photo art="hero" /></div>
     <div className="pitch"><h1>Hungry? Just say so.</h1><p>Genie knows your diet and allergies, finds the dish, and orders only when you say yes.</p></div>
     <form onSubmit={e => { e.preventDefault(); void submit(e.currentTarget) }}><h2>{joining ? 'Create your account' : 'Log in to Twiggy'}</h2>
+      {google ? <p>Signing up as {google.email} with Google.</p> : <GoogleButton done={c => void withGoogle(c)} />}
       {joining && <label className="field">Your name<input name="name" maxLength={80} autoComplete="name" defaultValue={google?.name} /></label>}
-      {google ? <p>Signing up as {google.email} with Google.</p> : <><GoogleButton done={c => void withGoogle(c)} />
+      {!google && <>
       <label className="field">Email<input name="email" type="email" required autoComplete="email" /></label>
       <label className="field">Password<input name="password" type="password" required minLength={joining ? 8 : 1} autoComplete={joining ? 'new-password' : 'current-password'} placeholder={joining ? 'At least 8 characters' : ''} /></label></>}
       {joining && <Food />}

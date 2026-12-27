@@ -180,7 +180,7 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
         <button className="who" onClick={() => setPanel({ kind: 'profile' })} aria-label={`Your food profile: ${checked}`}><strong>{checked}</strong><br />{user.city}{user.budget ? `, up to ${rs(user.budget)}` : ''}</button></header>
       <Home user={user} add={add} open={id => setPanel({ kind: 'menu', id })} onScroll={setSolid} credits={() => setPanel({ kind: 'credits' })} />
       {!chatOpen && <><button className={`ask${unread ? ' new' : ''}`} aria-label={unread ? 'Ask Genie, new message' : 'Ask Genie, your food assistant'} onClick={() => { setChatOpen(true); setUnread(false) }}><GenieMark /></button>
-        {!entries.length && <button className="hint" onClick={() => setChatOpen(true)}>Tell me what you’re craving</button>}</>}
+        {!entries.length && !solid && <button className="hint" onClick={() => setChatOpen(true)}>Tell me what you’re craving</button>}</>}
     </main>
     {chatOpen && <div style={{ display: 'contents' }} inert={front}><Chat entries={entries} busy={talking || busy} ready={ready} replies={replies} waiting={!!preview} allergies={allergies} send={send} close={() => setChatOpen(false)} add={d => void add(d)}
       intro={`Hi${user.name ? ` ${user.name.split(' ')[0]}` : ''}, I’m Genie. Tell me what you feel like eating and I’ll find it${allergies.length ? `, with no ${allergies.join(' or ')}` : ''}.`}

@@ -33,7 +33,7 @@ export function Chat({ entries, busy, ready, replies, intro, waiting, allergies,
   useEffect(() => { input.current?.focus({ preventScroll: true }) }, [])
   useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [entries])
   return <section className="chat" aria-label="Chat with Genie">
-    <header className="chead" inert={voice}><GenieMark /><div><h2>Genie</h2><p>{ready ? 'Orders only when you say yes' : 'Not connected to an AI yet'}</p></div>
+    <header className="chead" inert={voice}><GenieMark /><div><h2>Genie</h2><p>{ready ? 'Asks before ordering' : 'Not connected to an AI yet'}</p></div>
       {!!entries.length && <button className="link" style={{ width: 'auto', borderRadius: 8, padding: '0 8px' }} onClick={clear} disabled={busy}>New chat</button>}
       <button aria-label="Close chat" onClick={close}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button></header>
     <div className="log" inert={voice} ref={log} tabIndex={0} aria-label="Conversation"><div className="thread" role="log" aria-live="polite">

@@ -24,9 +24,19 @@ const KINDS: [RegExp, string][] = [
 /** The photo for a dish, or nothing: a wrong picture would be worse than none. */
 export const artFor = (dish: string) => KINDS.find(([re]) => re.test(plain(dish)))?.[1]
 
+/** Where we have no photo, a drawing of the kind of dish. Takes a dish name or a cuisine */
+const DRAWINGS: [RegExp, string][] = [
+  [/fish|prawn|crab|seafood/i, 'M3 12c3-4.500 9.500-5.500 14 0-4.500 5.500-11 4.500-14 0ZM17 12l4-3.500v7L17 12M7.300 11h.01M10.500 9.200c1 1.800 1 3.800 0 5.600'],
+  [/biryani|rice|khichdi|upma/i, 'M4 11h16M5 11c-1.500 6 1.500 9 7 9s8.500-3 7-9M7 11c.5-3 2.300-4 5-4s4.500 1 5 4M12 7V5M2.500 13.500h2M19.500 13.500h2'],
+  [/healthy|salad|sprouts|bowl|bhel|chaat/i, 'M3 12h18c0 4.500-3.500 8-9 8s-9-3.500-9-8ZM8 12c-2-3-.5-6 3-7 1 3 0 5.500-3 7ZM12.500 12c.2-3 2.500-5 6-4.500-.3 2.700-2 4.300-4.500 4.500'],
+  [/dessert|custard|brownie|chikki/i, 'M5 11h14l-2 5c-.8 2-2.500 3-5 3s-4.200-1-5-3l-2-5ZM6.500 11C6 7.500 8.500 5.500 12 5.500s6 2 5.500 5.500M12 5.500V4M9 21h6'],
+  [/pav|dabeli|roll|paratha|bhature/i, 'M4 11c0-3.500 3.500-5.500 8-5.500s8 2 8 5.500H4ZM4 14.500c1.500-1.300 2.700 1.300 4 0s2.700 1.300 4 0 2.700 1.300 4 0 2.500 1.300 4 0M5 17.500c0 1 .8 1.500 2 1.500h10c1.200 0 2-.5 2-1.500M9 8.500h.01M13 7.800h.01'],
+]
+const CURRY = 'M3 12h18c0 4.500-3.500 8-9 8s-9-3.500-9-8ZM8.500 9c-1.200-1.500 1.200-2.500 0-4M12 9c-1.200-1.500 1.200-2.500 0-4M15.500 9c-1.200-1.500 1.200-2.500 0-4'
+
 export function Photo({ art, name = '' }: { art?: string; name?: string }) {
   const p = art && PHOTO[art]
-  if (!p) return <i className="none" aria-hidden="true">{name[0]}</i>
+  if (!p) return <i className="none" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={DRAWINGS.find(([re]) => re.test(name))?.[1] ?? CURRY} /></svg></i>
   return <img className={`ph ph-${art}`} src={`/photos/${art}.jpg`} alt="" style={{ objectPosition: p.at, transformOrigin: p.o, ['--z' as any]: p.z ?? 1 }} />
 }
 export const Credits = () => <ul>{Object.values(PHOTO).map(p => <li key={p.f}>
