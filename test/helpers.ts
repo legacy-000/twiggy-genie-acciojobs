@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -8,10 +9,11 @@ import { createApp } from '../src/app.ts'
 import { Catalog } from '../src/catalog.ts'
 import { Commerce } from '../src/commerce.ts'
 import { openDb } from '../src/db.ts'
+import pg from 'pg'
 
 /** A full server on a random port. Set TEST_DATABASE_URL to run against real Postgres instead of the embedded one. */
 export async function startServer(model?: LanguageModel, google?: Google) {
-  const db = await openDb(process.env.TEST_DATABASE_URL)
+  const db = await openDb(await ownSpace(process.env.TEST_DATABASE_URL))
   const clock = { skew: 0 }
   const commerce = new Commerce(db, await Catalog.load(db), 10, () => new Date(Date.now() + clock.skew))
   // The port comes first, because the app has to know its own address for logins
@@ -52,3 +54,14 @@ export async function startServer(model?: LanguageModel, google?: Google) {
   }
 }
 export type Server = Awaited<ReturnType<typeof startServer>>
+
+/** Every test server gets an empty schema of its own, or test files on a shared Postgres would see each other's orders. */
+async function ownSpace(url?: string) {
+  if (!url) return
+  const name = `t_${randomBytes(6).toString('hex')}`, c = new pg.Client({ connectionString: url }), mine = new URL(url)
+  await c.connect()
+  await c.query(`CREATE SCHEMA ${name}`)
+  await c.end()
+  mine.searchParams.set('options', `-c search_path=${name}`)
+  return mine.href
+}
