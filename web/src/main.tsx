@@ -47,16 +47,22 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
     }).catch(() => setReady(false))
   }, [note])
 
-  // Follow the order, and tell the chat when it moves on
-  const [orderId, status] = [order?.order_id, order?.status]
+  // The server pushes the order as it moves on, and the chat hears about it. The browser reconnects by itself
+  const [orderId, moving, lastStatus] = [order?.order_id, active(order), useRef(order?.status)]
+  lastStatus.current = order?.status
   useEffect(() => {
-    if (!orderId || !active(order)) return
-    const t = setInterval(() => api<Order>('GET', `/api/orders/${orderId}`).then(o => {
+    if (!orderId || !moving) return
+    const live = new EventSource(`/api/orders/${orderId}/events`)
+    live.onmessage = e => {
+      const o = JSON.parse(e.data) as Order, before = lastStatus.current
+      if (!active(o)) live.close()
       setOrder(now => (now?.order_id === o.order_id ? o : now))
-      if (o.status !== status && o.status !== 'CANCELLED') note({ ACCEPTED: `${o.restaurant.name} accepted your order.`, PREPARING: 'They’re cooking now.', OUT_FOR_DELIVERY: 'Your order is out for delivery.', DELIVERED: 'Delivered. How was it? You can rate it on the ticket, or tell me.' }[o.status] ?? stepName(o.status))
-    }).catch(() => {}), 3000) // a missed poll is retried by the next one
-    return () => clearInterval(t)
-  }, [orderId, status, note])
+      if (o.status === before) return
+      lastStatus.current = o.status
+      note({ ACCEPTED: `${o.restaurant.name} accepted your order.`, PREPARING: 'They’re cooking now.', OUT_FOR_DELIVERY: 'Your order is out for delivery.', DELIVERED: 'Delivered. How was it? You can rate it on the ticket, or tell me.', CANCELLED: 'Your order was cancelled.' }[o.status as string] ?? stepName(o.status))
+    }
+    return () => live.close()
+  }, [orderId, moving, note])
 
   /** Every change made by hand goes through here: one at a time, with errors shown. */
   const work = async (job: () => Promise<void>) => {

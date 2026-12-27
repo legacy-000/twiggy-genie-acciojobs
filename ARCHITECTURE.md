@@ -22,6 +22,28 @@ One Node process serves all of it, in one container. The parts are separate file
 | `src/genie.ts`, `src/consent.ts` | The agent, and the code that decides what counts as a yes |
 | `evals/` | Runs real conversations and scores the resulting orders against the raw dataset |
 
+## Data model
+
+```mermaid
+erDiagram
+  restaurants ||--o{ dishes : serves
+  restaurants ||--o| offers : has
+  users ||--o{ tokens : "logs in with"
+  users ||--o{ cart_items : "has in cart"
+  dishes ||--o{ cart_items : "is in"
+  users ||--o{ confirmations : "was shown"
+  confirmations ||--o| orders : "is used by"
+  users ||--o{ orders : places
+  orders ||--|{ order_items : contains
+  orders ||--o| feedback : gets
+  users ||--o| chats : "talks in"
+```
+
+- `confirmations` holds a fingerprint of the exact cart, prices, address and profile that was previewed, with an expiry and the time it was used. `orders.confirmation_id` is unique, so the database itself refuses a second order from one confirmation.
+- `order_items` copies the dish name and price, so a later menu change cannot rewrite an old order.
+- `tokens` stores only a hash, and passwords are stored as salted scrypt hashes.
+- Deleting a user deletes everything that belongs to them.
+
 ## Decisions
 
 **The confirmation id lives in code, not in the prompt.** A prompt that says "always ask first" works until the model forgets or is talked out of it. So there are two locks:
@@ -44,6 +66,19 @@ Other assistants hold their own id, so for them the second lock depends on the a
 **One transaction per order.** The user's row is locked, the id is checked and used, safety and prices are re-read, and the order is written, or none of it happens. 300 simultaneous calls against two servers made exactly one order per confirmation.
 
 **Order status comes from the clock.** The times for each stage are stored when the order is placed, so no background job is needed and restarts lose nothing.
+
+**The server pushes order updates.** The page opens one server-sent events stream per moving order, and hears about each new stage, including a cancellation made from another assistant. The server re-reads the order every 1.5 seconds while somebody is watching, which is simpler than a message queue and enough for one server.
+
+## Trade-offs
+
+| Chosen | Instead of | Gain | Cost |
+|---|---|---|---|
+| One process | Separate API, MCP and agent services | One thing to deploy, and no rule can differ between them | They cannot be scaled separately |
+| Genie calls `/mcp` over HTTP | Calling the commerce code directly | Genie proves the same tools other assistants use | A few milliseconds per tool call |
+| Small, fast AI model with code around it | A larger model with a longer prompt | Quick replies, and safety that does not depend on the model | Plainer conversation, and more code |
+| Reading a yes from a list of known words | Asking the AI whether it was a yes | It cannot be talked round | An unusual yes is asked again |
+| Status worked out from the clock | A background job | Survives restarts and sleeping servers | Stages cannot react to events, such as a late rider |
+| Bearer tokens | OAuth | Matches the brief's test contract | Users paste a token by hand |
 
 ## Known limits
 

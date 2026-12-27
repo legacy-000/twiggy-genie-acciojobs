@@ -141,3 +141,28 @@ test('orders move through every status, can be cancelled until dispatch, and tak
   assert.match((await call('submit_feedback', { order_id: id, rating: 1, issues: ['allergy_concern'] })).message, /112/)
   assert.equal((await call('submit_feedback', { order_id: id, rating: 5 })).error.code, 'feedback_exists')
 })
+
+test('order updates are pushed as they happen, to the owner only', async () => {
+  const login = async (email: string) => {
+    const r = await s.post('/api/auth/signup', { email, password: 'long enough', diet: 'veg', city: 'Bengaluru', address: '12 MG Road' })
+    return { cookie: r.headers.get('set-cookie')!.split(';')[0]! }
+  }
+  const mine = await login('push@example.com'), other = await login('push2@example.com')
+  await s.post('/api/cart/items', { dish_id: DOSA }, mine)
+  const { confirmation_id } = await (await s.post('/api/cart/preview', {}, mine)).json() as any
+  const { order } = await (await s.post('/api/orders', { confirmation_id }, mine)).json() as any
+  const url = `${s.url}/api/orders/${order.order_id}/events`
+  assert.equal((await fetch(url, { headers: other })).status, 404)
+  assert.equal((await fetch(url)).status, 401)
+
+  const res = await fetch(url, { headers: mine, signal: AbortSignal.timeout(10_000) })
+  assert.match(res.headers.get('content-type')!, /text\/event-stream/)
+  const seen: string[] = []
+  let text = '', cancelled = false
+  for await (const chunk of res.body!.pipeThrough(new TextDecoderStream())) {
+    text += chunk
+    seen.splice(0, seen.length, ...[...text.matchAll(/^data: (.*)$/gm)].map(m => JSON.parse(m[1]!).status))
+    if (seen.length && !cancelled) { cancelled = true; await s.post(`/api/orders/${order.order_id}/cancel`, {}, mine) }
+  }
+  assert.deepEqual([seen[0], seen.at(-1)], ['PLACED', 'CANCELLED']) // and the stream ended by itself
+})

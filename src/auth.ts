@@ -37,6 +37,12 @@ export const SignUp = z.object({
 export const LogIn = z.object({ email: z.string().max(200).transform(e => e.trim().toLowerCase()), password: z.string().max(200) })
 export const ProfileChange = z.object(profileFields).partial()
 
+/** Public on purpose, and listed in the README: shared logins for reviewers, holding nothing private. */
+export const DEMO = { password: 'twiggy-demo', logins: [
+  { email: 'veg@demo.test', name: 'Asha Demo', diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 },
+  { email: 'nonveg@demo.test', name: 'Ravi Demo', diet: 'nonveg', allergens: [], city: 'Hyderabad', budget: null },
+] }
+
 const COST: ScryptOptions = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }
 const derive = (password: string, salt: Buffer) =>
   new Promise<Buffer>((ok, no) => scrypt(password, salt, 32, COST, (e, key) => (e ? no(e) : ok(key))))
@@ -73,6 +79,15 @@ export class Auth {
   /** A throwaway account for automated tests. It pays list prices, so totals can be checked against the dataset. */
   async evalUser(p: z.output<typeof EvalProfile>): Promise<User> {
     return (await this.insert({ name: 'Test user', diet: p.diet, allergens: p.allergens, city: p.city, address: `City centre, ${p.city}`, ...point(p.city), budget: p.budget ?? null, offers: false }))!
+  }
+
+  /** Runs at every start, so a profile that a visitor changed goes back to what the README says. */
+  async seedDemo() {
+    for (const { email, ...d } of DEMO.logins) {
+      const p = { ...d, address: `City centre, ${d.city}`, ...point(d.city), offers: true }
+      if (await this.insert(p, email, await hashPassword(DEMO.password))) continue
+      await this.db.query('UPDATE users SET name=$2,diet=$3,allergens=$4,city=$5,address=$6,lat=$7,lng=$8,budget=$9 WHERE email=$1', [email, p.name, p.diet, p.allergens, p.city, p.address, p.lat, p.lng, p.budget])
+    }
   }
 
   private async insert(p: { name: string; diet: string; allergens: string[]; city: string; address: string; lat: number; lng: number; budget: number | null; offers: boolean }, email: string | null = null, password: string | null = null) {

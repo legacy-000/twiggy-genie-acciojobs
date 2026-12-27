@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, before, test } from 'node:test'
+import { Auth, DEMO } from '../src/auth.ts'
 import { startServer, type Server } from './helpers.ts'
 
 let s: Server
@@ -101,4 +102,16 @@ test('search filters agree with the dataset', async () => {
     for (const x of (await there.call('search_restaurants', { query: 'chicken biryani', limit: 20 })).restaurants)
       for (const d of x.matching_dishes) assert.match(d.name, /Biryani/)
   }
+})
+
+test('the demo logins in the README work, and a restart puts their profile back', async () => {
+  const auth = new Auth(s.db), [demo] = DEMO.logins
+  await auth.seedDemo()
+  const logIn = async () => (await s.post('/api/auth/login', { email: demo!.email, password: DEMO.password })).json() as any
+  await auth.updateProfile((await logIn()).user, { allergens: [], budget: 9000 })
+  await auth.seedDemo()
+  const { user } = await logIn()
+  assert.deepEqual([user.diet, user.allergens, user.budget], ['veg', ['peanut'], 500])
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+  for (const l of DEMO.logins) assert.ok(readme.includes(l.email) && readme.includes(DEMO.password))
 })

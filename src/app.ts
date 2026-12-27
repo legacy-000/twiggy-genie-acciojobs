@@ -85,6 +85,22 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel) {
   app.get('/api/orders', anyone, async (_req, res) => { res.json({ orders: await commerce.orders(me(res)) }) })
   app.post('/api/orders', anyone, async (req, res) => { res.json(await commerce.place(me(res), z.object({ confirmation_id: z.string().max(100) }).parse(req.body).confirmation_id)) })
   app.get('/api/orders/:id', anyone, async (req, res) => { res.json(await commerce.track(me(res), id(req))) })
+  // Server-sent events: the order now, then again whenever something about it changes. Cancelling from another assistant shows up too
+  app.get('/api/orders/:id/events', session, limit(60, (_req, res) => me(res).id), async (req, res) => {
+    const user = me(res), first = await commerce.track(user, id(req))
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' }).flushHeaders()
+    const ends = Date.now() + 20 * 60_000 // then the browser reconnects by itself, which checks the login again
+    let sent = ''
+    for (let order = first; !res.destroyed; ) {
+      const now = JSON.stringify(order)
+      res.write(now === sent ? ': still here\n\n' : `data: ${now}\n\n`)
+      sent = now
+      if (order.status === 'DELIVERED' || order.status === 'CANCELLED' || Date.now() > ends) break
+      await new Promise(ok => setTimeout(ok, 1500))
+      order = await commerce.track(user, first.order_id).catch(() => order) // a database hiccup is retried on the next round
+    }
+    res.end()
+  })
   app.post('/api/orders/:id/cancel', anyone, async (req, res) => { res.json(await commerce.cancel(me(res), id(req))) })
   app.post('/api/orders/:id/feedback', anyone, async (req, res) => { res.json(await commerce.feedback(me(res), { order_id: id(req), ...Feedback.parse(req.body) })) })
 

@@ -2,7 +2,35 @@
 
 Order food from any AI assistant over MCP. What it must do is in [REQUIREMENTS.md](REQUIREMENTS.md), and how it works in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Status:** the commerce backend, MCP server and Genie web app work, and you can order by voice. Live at https://twiggy-genie-jwhf.onrender.com.
+Live at **https://twiggy-genie-jwhf.onrender.com**. The MCP server is at `/mcp` on the same address.
+
+## Test logins
+
+| Email | Password | Profile |
+|---|---|---|
+| `veg@demo.test` | `twiggy-demo` | Vegetarian, peanut allergy, Bengaluru, ₹500 budget |
+| `nonveg@demo.test` | `twiggy-demo` | Eats everything, Hyderabad, no budget |
+
+Reviewers share these two, so you may see someone else's cart or chat. Signing up takes a minute and gives you your own; any email works, and nothing is sent to it.
+For the MCP server, see [Get a test token](#get-a-test-token).
+
+## Feature status
+
+| Requirement | Status | Where |
+|---|---|---|
+| M1 Sign-up, login, profile, private carts and orders | Done | `src/auth.ts` |
+| M2 Search, menus, carts, order stages, closed restaurants | Done | `src/commerce.ts`, `src/catalog.ts` |
+| M3 MCP server with typed tools and a token per user | Done, tested with MCP Inspector | `src/mcp.ts` |
+| M4 Genie: edits, one clarifying question, preview, then "yes" | Done | `src/genie.ts`, `src/consent.ts` |
+| M5 Guardrails in code | Done | `src/safety.ts`, `src/commerce.ts` |
+| M6 Evals | Done, all 40 samples and 9 of our own | `evals/` |
+| G1 Streaming replies with a readable tool trace | Done | `web/src/Chat.tsx` |
+| G2 "Your usual" from past orders | Done | `src/genie.ts` |
+| G3 Order updates pushed into the chat | Done, with server-sent events | `src/app.ts` |
+| Bonus: voice in and out | Done | `web/src/Voice.tsx` |
+| Bonus: Hinglish | Done | `src/consent.ts` |
+| Bonus: suggestions by time of day | Done; weather is not used | `web/src/Home.tsx` |
+| Bonus: group orders | Not built | |
 
 ## Run it
 
@@ -70,6 +98,8 @@ It scores what was put in carts and ordered against the raw dataset, not what Ge
 curl -X POST http://localhost:3000/api/eval/token -H "Content-Type: application/json" -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
+On the live app, use `https://twiggy-genie-jwhf.onrender.com` instead of `http://localhost:3000`.
+
 Send it to `http://localhost:3000/mcp` (Streamable HTTP) as `Authorization: Bearer <token>`. Each call makes a fresh user.
 These accounts pay list prices, without our sample offers, so totals can be checked against the dataset.
 
@@ -94,3 +124,17 @@ GitHub Actions runs the tests twice on every push: on the embedded database and 
 - A `confirmation_id` works once, for 10 minutes, for one exact cart. Orders above ₹2,000 or over budget get a second id from `place_order` and are only placed with that one.
 - `is_open` decides whether a restaurant takes orders. `open_hours` is shown but not enforced.
 - Orders move 10 times faster than real life. Change it with `SIM_SPEED`.
+
+## AI usage log
+
+This project was built with **Claude Code** (Claude Opus), which wrote most of the code, tests and documents. The person submitting it chose the features and the look, set up the accounts and hosting, tested voice on the live site, and decided what went live.
+
+| Step | What AI did | How it was checked |
+|---|---|---|
+| Requirements and design | Turned the brief into `REQUIREMENTS.md`, proposed the architecture and drew the first screens (`mockup/`) | Reviewed and changed over several rounds |
+| Backend, safety rules, MCP server | Wrote the code and tests | Automated tests on embedded and real Postgres; MCP Inspector |
+| Genie and the web app | Wrote the prompt, the yes-check and the screens | Evals, and real conversations in the browser |
+| Evals | Wrote the cases and the scoring | Scored against the raw dataset, not our own safety code. Failures are listed above |
+| Fixes | Found causes and proposed changes | The failing case was run again, then everything |
+
+Inside the app, Genie runs on Gemini, with NVIDIA-hosted Nemotron as an optional last backup.
