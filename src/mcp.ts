@@ -22,10 +22,16 @@ const Cart = z.object({
   subtotal: z.number(), discount: z.number(), total: z.number().describe('What the user pays, in rupees'), eta_minutes: z.number().nullable(),
   delivery_address: z.string(), budget: z.number().nullable(), over_budget_by: z.number(),
 })
+const Point = z.object({ lat: z.number(), lng: z.number() })
 const Order = z.object({
   order_id: z.string(), status: z.enum(STATUSES), restaurant: z.object({ restaurant_id: z.string(), name: z.string() }), items: z.array(Item),
   subtotal: z.number(), discount: z.number(), total: z.number(), delivery_address: z.string(), placed_at: z.string(), minutes_left: z.number(), can_cancel: z.boolean(),
+  rider: z.object({
+    simulated: z.literal(true), distance_km: z.number().describe('Straight-line distance left to the user'), minutes_away: z.number(),
+    lat: z.number(), lng: z.number(), from: Point, to: Point,
+  }).nullable().describe('Only while the order is out for delivery. A simulated rider, not a real person.'),
 })
+const Complaint = z.object({ complaint_id: z.string(), order_id: z.string(), restaurant: z.string(), issue: z.enum(ISSUES), details: z.string(), status: z.literal('RECORDED'), created_at: z.string() })
 
 const INSTRUCTIONS = `Twiggy delivers food in Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune. Prices are in rupees.
 The signed-in user's diet, allergens, address and budget are already applied to every result.
@@ -117,7 +123,7 @@ export function createMcpServer(commerce: Commerce, user: User): McpServer {
       confirmation_id: z.string().optional(), expires_at: z.string().optional(), reasons: z.array(z.string()).optional(), total: z.number().optional(),
     }), { ...write, destructiveHint: true }, args => commerce.place(user, args.confirmation_id))
 
-  tool('track_order', 'Track order', 'Status and minutes left for one order, or for the most recent order when no id is given.',
+  tool('track_order', 'Track order', 'Status, minutes left and, while it is out for delivery, where the rider is. For one order, or for the most recent order when no id is given.',
     { order_id: orderId.optional() }, Order, read, args => commerce.track(user, args.order_id))
 
   tool('cancel_order', 'Cancel order', 'Cancel an order. Possible until it is out for delivery.',
@@ -128,6 +134,13 @@ export function createMcpServer(commerce: Commerce, user: User): McpServer {
       order_id: orderId, rating: z.number().int().min(1).max(5), issues: z.array(z.enum(ISSUES)).max(6).default([]),
       comment: z.string().max(1000).default(''),
     }, z.object({ order_id: z.string(), message: z.string() }), write, args => commerce.feedback(user, args))
+
+  tool('file_complaint', 'File a complaint', 'Record a problem with an order, at any stage, and get a complaint number. Uses the most recent order when no id is given. It only records the problem: never promise a refund, a replacement or a call back.',
+    { order_id: orderId.optional(), issue: z.enum(ISSUES), details: z.string().max(1000).default('').describe('What the user said went wrong') },
+    z.object({ complaint: Complaint, already_recorded: z.boolean(), message: z.string() }), write, args => commerce.complain(user, args))
+
+  tool('list_complaints', 'List complaints', 'The user\'s complaints, newest first, with their numbers and status. RECORDED means saved, not resolved.',
+    {}, z.object({ complaints: z.array(Complaint) }), read, () => commerce.complaints(user))
 
   return server
 }

@@ -166,3 +166,34 @@ test('order updates are pushed as they happen, to the owner only', async () => {
   }
   assert.deepEqual([seen[0], seen.at(-1)], ['PLACED', 'CANCELLED']) // and the stream ended by itself
 })
+
+test('the simulated rider sets off when the food is ready and gets closer until delivery', async () => {
+  const { call } = await s.shopper()
+  await call('add_to_cart', { dish_id: DOSA })
+  const { order } = await call('place_order', { confirmation_id: (await call('preview_order')).confirmation_id })
+  assert.equal(order.rider, null)
+  const far: number[] = []
+  let now = order
+  for (let i = 0; i < 400 && now.status !== 'DELIVERED'; i++) {
+    s.skip(0.05)
+    now = await call('track_order')
+    assert.equal(!!now.rider, now.status === 'OUT_FOR_DELIVERY')
+    if (now.rider) { far.push(now.rider.distance_km); assert.deepEqual([now.rider.simulated, now.rider.minutes_away], [true, now.minutes_left]) }
+  }
+  assert.ok(far.length > 5 && far[0]! > far.at(-1)! && far.at(-1)! < 1, far.join())
+  assert.deepEqual(far, far.toSorted((a, b) => b - a))
+})
+
+test('a complaint gets a number, is saved once, and never promises money', async () => {
+  const { call } = await s.shopper()
+  assert.equal((await call('file_complaint', { issue: 'cold' })).error.code, 'order_not_found')
+  await call('add_to_cart', { dish_id: DOSA })
+  await call('place_order', { confirmation_id: (await call('preview_order')).confirmation_id })
+  const first = await call('file_complaint', { issue: 'cold', details: 'The dosa was cold' })
+  assert.match(first.complaint.complaint_id, /^TC\d{6}$/)
+  assert.match(first.message, /no refund/)
+  const again = await call('file_complaint', { issue: 'cold' })
+  assert.deepEqual([again.already_recorded, again.complaint.complaint_id], [true, first.complaint.complaint_id])
+  assert.match((await call('file_complaint', { issue: 'allergy_concern' })).message, /112/)
+  assert.deepEqual((await call('list_complaints')).complaints.map((c: any) => [c.issue, c.status]).sort(), [['allergy_concern', 'RECORDED'], ['cold', 'RECORDED']])
+})

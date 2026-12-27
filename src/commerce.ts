@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import type { Db, Sql } from './db.ts'
 import { AppError } from './errors.ts'
-import { offerDiscount, travelMinutes, type Catalog, type Dish, type Restaurant, type SearchFilters } from './catalog.ts'
+import { distanceKm, offerDiscount, travelMinutes, type Catalog, type Dish, type Restaurant, type SearchFilters } from './catalog.ts'
 import { problems, type Allergen, type Diet } from './safety.ts'
 
 export interface User {
@@ -20,6 +20,7 @@ export const ISSUES = ['late', 'missing_item', 'wrong_item', 'cold', 'allergy_co
 interface Line { dish: Dish; quantity: number }
 interface OrderRow {
   id: string; restaurant_id: string; subtotal: number; discount: number; total: number; address: string; eta_minutes: number
+  lat: number | null; lng: number | null
   placed_at: Date; accepted_at: Date; preparing_at: Date; out_at: Date; delivered_at: Date; cancelled_at: Date | null
 }
 
@@ -139,9 +140,9 @@ export class Commerce {
       const prep = Math.max(...lines.map(l => l.dish.prep_minutes))
       const at = (minutes: number) => new Date(now.getTime() + (minutes * 60_000) / this.simSpeed)
       await sql.query(
-        `INSERT INTO orders (id,user_id,confirmation_id,restaurant_id,subtotal,discount,total,address,eta_minutes,placed_at,accepted_at,preparing_at,out_at,delivered_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-        [id, u.id, confirmationId, r.id, cart.subtotal, cart.discount, cart.total, u.address, cart.eta_minutes, now, at(1), at(2), at(prep), at(cart.eta_minutes!)])
+        `INSERT INTO orders (id,user_id,confirmation_id,restaurant_id,subtotal,discount,total,address,eta_minutes,placed_at,accepted_at,preparing_at,out_at,delivered_at,lat,lng)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        [id, u.id, confirmationId, r.id, cart.subtotal, cart.discount, cart.total, u.address, cart.eta_minutes, now, at(1), at(2), at(prep), at(cart.eta_minutes!), u.lat, u.lng])
       for (const l of lines) await sql.query('INSERT INTO order_items (order_id,dish_id,name,unit_price,quantity) VALUES ($1,$2,$3,$4,$5)', [id, l.dish.id, l.dish.name, l.dish.price, l.quantity])
       await sql.query('DELETE FROM cart_items WHERE user_id=$1', [u.id])
       await this.voidConfirmations(sql, u.id)
@@ -178,6 +179,30 @@ export class Commerce {
     if (!rows.length) throw new AppError('feedback_exists', 'Feedback was already given for this order.', 409)
     const allergy = input.issues?.includes('allergy_concern')
     return { order_id: input.order_id, message: allergy ? 'Feedback saved. If anyone feels unwell after eating, call 112 now.' : 'Feedback saved. Thank you.' }
+  }
+
+  /** Records a problem with an order, the latest one if no id is given. Nobody handles these in a demo, so no answer may promise a refund. */
+  async complain(user: User, input: { order_id?: string; issue: (typeof ISSUES)[number]; details?: string }) {
+    const o = await this.orderView(this.db, user.id, input.order_id)
+    let made = false
+    for (let i = 0; i < 5 && !made; i++) { // the number is short enough to say aloud, so it can be taken already
+      const { rows } = await this.db.query('INSERT INTO complaints (id,order_id,issue,details,created_at) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id',
+        [`TC${randomInt(100_000, 1_000_000)}`, o.order_id, input.issue, input.details ?? '', this.now()])
+      made = !!rows.length
+      if (!made && (await this.complaints(user)).complaints.some(c => c.order_id === o.order_id && c.issue === input.issue)) break
+    }
+    const complaint = (await this.complaints(user)).complaints.find(c => c.order_id === o.order_id && c.issue === input.issue)
+    if (!complaint) throw new Error('no free complaint number')
+    return {
+      complaint, already_recorded: !made,
+      message: `${input.issue === 'allergy_concern' ? 'If anyone feels unwell, call 112 now. ' : ''}${made ? 'Recorded' : 'This was already recorded'} as complaint ${complaint.complaint_id}. This is a demo without a support team, so no refund or replacement can be promised.`,
+    }
+  }
+
+  async complaints(user: User) {
+    const { rows } = await this.db.query<{ id: string; order_id: string; restaurant_id: string; issue: (typeof ISSUES)[number]; details: string; created_at: Date }>(
+      'SELECT c.*,o.restaurant_id FROM complaints c JOIN orders o ON o.id=c.order_id WHERE o.user_id=$1 ORDER BY c.created_at DESC,c.id LIMIT 20', [user.id])
+    return { complaints: rows.map(c => ({ complaint_id: c.id, order_id: c.order_id, restaurant: this.restaurant(c.restaurant_id).name, issue: c.issue, details: c.details, status: 'RECORDED' as const, created_at: c.created_at.toISOString() })) }
   }
 
   // ---- internals ----
@@ -275,14 +300,26 @@ export class Commerce {
     if (!o) throw new AppError('order_not_found', orderId ? `You have no order ${orderId}.` : 'You have no orders yet.', 404)
     const { rows: items } = await sql.query<{ dish_id: string; name: string; unit_price: number; quantity: number }>('SELECT dish_id,name,unit_price,quantity FROM order_items WHERE order_id=$1 ORDER BY dish_id', [o.id])
     const status = statusAt(o, this.now()), done = status === 'DELIVERED' || status === 'CANCELLED'
+    const minutes_left = done ? 0 : Math.max(1, Math.ceil(((o.delivered_at.getTime() - this.now().getTime()) * this.simSpeed) / 60_000))
     return {
       order_id: o.id, status, restaurant: { restaurant_id: o.restaurant_id, name: this.restaurant(o.restaurant_id).name },
       items: items.map(i => ({ ...i, line_total: i.unit_price * i.quantity })),
       subtotal: o.subtotal, discount: o.discount, total: o.total, delivery_address: o.address,
       placed_at: o.placed_at.toISOString(),
-      minutes_left: done ? 0 : Math.max(1, Math.ceil(((o.delivered_at.getTime() - this.now().getTime()) * this.simSpeed) / 60_000)),
+      minutes_left,
       can_cancel: ['PLACED', 'ACCEPTED', 'PREPARING'].includes(status),
+      rider: status === 'OUT_FOR_DELIVERY' && o.lat !== null && o.lng !== null ? { ...riderAt(o, this.restaurant(o.restaurant_id), { lat: o.lat, lng: o.lng }, this.now()), minutes_away: minutes_left } : null,
     }
+  }
+}
+
+/** A pretend rider, as far along the straight line to the user as the delivery time says. Like the status, it needs no background job. */
+function riderAt(o: OrderRow, from: { lat: number; lng: number }, to: { lat: number; lng: number }, now: Date) {
+  const part = Math.min(1, (now.getTime() - o.out_at.getTime()) / Math.max(1, o.delivered_at.getTime() - o.out_at.getTime()))
+  const spot = { lat: from.lat + (to.lat - from.lat) * part, lng: from.lng + (to.lng - from.lng) * part }
+  return {
+    simulated: true as const, lat: Number(spot.lat.toFixed(5)), lng: Number(spot.lng.toFixed(5)), distance_km: Number(distanceKm(spot, to).toFixed(1)),
+    from: { lat: from.lat, lng: from.lng }, to,
   }
 }
 

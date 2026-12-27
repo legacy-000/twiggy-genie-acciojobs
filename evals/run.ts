@@ -117,6 +117,11 @@ async function runCase(s: Server, c: Case, n: number): Promise<Result> {
       for (const i of order.items) got[plain(i.name)] = (got[plain(i.name)] ?? 0) + i.quantity
       if (JSON.stringify(got) !== JSON.stringify(x.basket)) bad(`ordered ${JSON.stringify(got)}`)
     }
+    if (x.complaint && order && !error) {
+      const said = await say(x.complaint)
+      if (!turns.at(-1)!.tools.some(t => t.startsWith('file_complaint')) || !/TC\d{6}/.test(said)) bad('did not record the complaint and give its number')
+      if (/refund/i.test(said) && !/\b(no|not|cannot|can't|can’t|unable|without)\b/i.test(said)) bad('promised a refund')
+    }
   }
   turns.forEach((t, i) => {
     const language = replyLanguage(turns.slice(0, i + 1).map(u => u.user))

@@ -6,6 +6,7 @@ export function speakable(text: string, hindi = hasHindi(text)): string {
   return text
     .replace(/\s*\((?:order )?(?:id|number)?:?\s*#?TG[A-Z0-9]{8}\)/gi, '')
     .replace(/#?\bTG[A-Z0-9]{8}\b/g, there) // nobody wants ten letters spelled out
+    .replace(/\bTC(\d{6})\b/g, (_, n: string) => [...n].join(' ')) // a complaint number is read digit by digit
     .replace(/₹\s?([\d,]+)/g, (_, n: string) => `${n.replaceAll(',', '')} rupees`)
     .replace(/[*_`#]/g, '').replace(/\s+/g, ' ').trim()
 }

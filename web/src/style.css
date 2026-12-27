@@ -241,6 +241,17 @@ dialog .btn{margin-top:16px}
 .steam path{animation:steam 1.8s ease-in-out infinite alternate;opacity:.8}
 .steam path:nth-child(2){animation-delay:-.9s}
 @keyframes steam{to{transform:translateY(-9px);opacity:.25}}
+.map{margin:58px 0 0}
+.map>div{position:relative;overflow:hidden;aspect-ratio:352/220;border-radius:8px;background:#cfd8cf;isolation:isolate}
+.map img{position:absolute;aspect-ratio:1;max-width:none}
+.map>div>svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#7a2414;stroke-width:4;stroke-dasharray:2 8;stroke-linecap:round}
+.map>div>b{position:absolute;transform:translate(-50%,-50%);padding:2px 9px;border-radius:6px;background:#17120a;color:#fbf4e6;font-size:15px;line-height:1.3}
+.map i{position:absolute;width:42px;height:42px;margin:-21px 0 0 -21px;display:grid;place-items:center;border-radius:50%;background:var(--accent);border:3px solid #17120a;transition:left 1.6s linear,top 1.6s linear}
+.map i svg{width:26px;fill:none;stroke:#17120a;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.map a{position:absolute;right:0;bottom:0;padding:1px 6px;background:#ffffffd9;color:#222;font-size:13px}
+.map figcaption{margin-top:10px;font-size:16px;line-height:1.35;color:var(--soft)}
+.map figcaption b{display:block;font-size:21px;color:var(--ink)}
+@media(prefers-reduced-motion:reduce){.map i{transition:none}}
 .road{display:block;width:100%;height:auto;margin-top:58px;overflow:visible}
 .ticket{position:relative;background:var(--pink);padding:34px 24px 42px;font-stretch:88%;
   -webkit-mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/16px 100%;mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/16px 100%}

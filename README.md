@@ -31,6 +31,11 @@ For the MCP server, see [Get a test token](#get-a-test-token).
 | Bonus: Hinglish | Done | `src/consent.ts` |
 | Bonus: suggestions by time of day | Done; weather is not used | `web/src/Home.tsx` |
 | Bonus: group orders | Not built | |
+| Ours: ask where the rider is, with a map | Done, with a simulated rider | `src/commerce.ts`, `web/src/RiderMap.tsx` |
+| Ours: complaints with a number to ask about later | Done; recorded only, there is no support team or refund | `src/commerce.ts` |
+| Ours: ratings after delivery | Done | `web/src/Ticket.tsx` |
+
+Besides the eight required MCP tools there are three of ours: `submit_feedback`, `file_complaint` and `list_complaints`.
 
 ## Run it
 

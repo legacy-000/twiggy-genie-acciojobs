@@ -98,6 +98,11 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS feedback (
     order_id text PRIMARY KEY REFERENCES orders ON DELETE CASCADE, rating int NOT NULL CHECK (rating BETWEEN 1 AND 5),
     issues text[] NOT NULL DEFAULT '{}', comment text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now())`,
+  // Where the order goes, so the rider can be drawn. Older orders have none
+  `ALTER TABLE orders ADD COLUMN IF NOT EXISTS lat float8, ADD COLUMN IF NOT EXISTS lng float8`,
+  `CREATE TABLE IF NOT EXISTS complaints (
+    id text PRIMARY KEY, order_id text NOT NULL REFERENCES orders ON DELETE CASCADE, issue text NOT NULL,
+    details text NOT NULL DEFAULT '', created_at timestamptz NOT NULL, UNIQUE (order_id, issue))`,
   // Genie's conversation, and the preview waiting for a yes
   `CREATE TABLE IF NOT EXISTS chats (
     user_id uuid PRIMARY KEY REFERENCES users ON DELETE CASCADE, messages jsonb NOT NULL, gate jsonb,

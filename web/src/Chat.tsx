@@ -7,7 +7,7 @@ import { Voice, type Talk } from './Voice.tsx'
 export interface Step { id: string; name: string; text: string; done: boolean }
 export type Entry = { id: number } & ({ kind: 'me'; text: string } | { kind: 'note'; text: string; bad?: boolean } | { kind: 'genie'; text: string; steps: Step[]; dishes: Dish[]; onTicket?: boolean; done: boolean })
 
-const DOING: Record<string, string> = { search_restaurants: 'Searching nearby', get_menu: 'Reading the menu', add_to_cart: 'Updating your ticket', view_cart: 'Checking your ticket', preview_order: 'Preparing your preview', place_order: 'Placing your order', track_order: 'Checking your order', cancel_order: 'Cancelling the order', submit_feedback: 'Saving your feedback' }
+const DOING: Record<string, string> = { search_restaurants: 'Searching nearby', get_menu: 'Reading the menu', add_to_cart: 'Updating your ticket', view_cart: 'Checking your ticket', preview_order: 'Preparing your preview', place_order: 'Placing your order', track_order: 'Checking your order', cancel_order: 'Cancelling the order', submit_feedback: 'Saving your feedback', file_complaint: 'Recording your complaint', list_complaints: 'Checking your complaints' }
 export const doing = (tool: string) => DOING[tool] ?? 'Working'
 /** What a tool call did, in plain words. */
 export function did(tool: string, ok: boolean, d: any): string {
@@ -18,8 +18,10 @@ export function did(tool: string, ok: boolean, d: any): string {
     case 'add_to_cart': return d.items.length ? `Ticket is now ${d.items.map((i: any) => `${i.quantity} ${plain(i.name)}`).join(', ')}` : 'Emptied the ticket'
     case 'preview_order': return `Prepared a preview for ${rs(d.total)}. Nothing ordered yet`
     case 'place_order': return d.status === 'placed' ? `Placed order ${d.order.order_id}` : 'Paused the order until you confirm again'
-    case 'track_order': return `Order is ${d.status.toLowerCase().replace(/_/g, ' ')}`
+    case 'track_order': return `Order is ${d.status.toLowerCase().replace(/_/g, ' ')}${d.rider ? `, rider ${d.rider.distance_km} km away` : ''}`
     case 'cancel_order': return 'Cancelled the order'
+    case 'file_complaint': return `${d.already_recorded ? 'Found' : 'Recorded'} complaint ${d.complaint.complaint_id}`
+    case 'list_complaints': return `Found ${d.complaints.length} complaint${d.complaints.length === 1 ? '' : 's'}`
     default: return doing(tool)
   }
 }

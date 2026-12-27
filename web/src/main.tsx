@@ -145,7 +145,7 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
 
   const allergies = user.allergens.map(allergenName), diet = dietName(user.diet)
   const checked = [user.diet !== 'nonveg' && diet, ...allergies.map(a => `no ${a}`)].filter(Boolean).join(', ') || 'Nothing to avoid'
-  const replies = preview ? ['Yes, place it', 'Make it two', 'Something else'] : active(order) ? ['Where is my order?'] : cart?.items.length ? ['Make it two', 'Something less spicy', 'That’s all'] : [...(past ? ['My usual'] : []), 'Something spicy under 300', 'A light dinner', 'Kuch meetha chahiye']
+  const replies = preview ? ['Yes, place it', 'Make it two', 'Something else'] : active(order) ? [order!.rider ? 'Where is my rider?' : 'Where is my order?', 'I have a problem with my order'] : order?.status === 'DELIVERED' ? ['My food was cold', 'An item is missing', 'It was great, 5 stars'] : cart?.items.length ? ['Make it two', 'Something less spicy', 'That’s all'] : [...(past ? ['My usual'] : []), 'Something spicy under 300', 'A light dinner', 'Kuch meetha chahiye']
   const front = small() && ticketOpen // on a phone only the top layer can be reached
   return <div className="app">
     <main className="shop" inert={front || (small() && chatOpen)}>

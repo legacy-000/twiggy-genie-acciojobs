@@ -9,13 +9,13 @@ before(async () => { s = await startServer() })
 after(() => s.stop())
 const signup = { email: 'Asha@example.com', password: 'correct horse', diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', address: '12, 100 Feet Road, Indiranagar', budget: 700 }
 
-test('/mcp needs a valid token, and lists nine fully described tools', async () => {
+test('/mcp needs a valid token, and lists eleven fully described tools', async () => {
   const init = { jsonrpc: '2.0', id: 1, method: 'tools/list' }, accept = { accept: 'application/json, text/event-stream' }
   assert.equal((await s.post('/mcp', init, accept)).status, 401)
   assert.equal((await s.post('/mcp', init, { ...accept, Authorization: 'Bearer nope' })).status, 401)
   const { client } = await s.shopper()
   const { tools } = await client.listTools()
-  assert.deepEqual(tools.map(t => t.name).sort(), ['add_to_cart', 'cancel_order', 'get_menu', 'place_order', 'preview_order', 'search_restaurants', 'submit_feedback', 'track_order', 'view_cart'])
+  assert.deepEqual(tools.map(t => t.name).sort(), ['add_to_cart', 'cancel_order', 'file_complaint', 'get_menu', 'list_complaints', 'place_order', 'preview_order', 'search_restaurants', 'submit_feedback', 'track_order', 'view_cart'])
   for (const t of tools) {
     assert.ok(t.description && t.inputSchema && t.outputSchema && t.annotations?.title, t.name)
     assert.equal(typeof t.annotations.readOnlyHint, 'boolean')
@@ -32,6 +32,9 @@ test('one user can never see, use or cancel what belongs to another', async () =
   assert.equal((await b.call('track_order', { order_id: order.order_id })).error.code, 'order_not_found')
   assert.equal((await b.call('cancel_order', { order_id: order.order_id })).error.code, 'order_not_found')
   assert.equal((await b.call('submit_feedback', { order_id: order.order_id, rating: 1 })).error.code, 'order_not_found')
+  assert.equal((await b.call('file_complaint', { order_id: order.order_id, issue: 'cold' })).error.code, 'order_not_found')
+  await a.call('file_complaint', { issue: 'cold' })
+  assert.deepEqual((await b.call('list_complaints')).complaints, [])
 })
 
 test('sign up, log in, get an MCP token, log out', async () => {

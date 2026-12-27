@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, rs, say, type Cart, type Item, type Order, type Preview } from './api.ts'
 import { artFor, Photo } from './food.tsx'
+import { RiderMap } from './RiderMap.tsx'
 
 const STEPS: [string, string, string][] = [['PLACED', 'Placed', 'Order sent to the kitchen'], ['ACCEPTED', 'Accepted', 'The restaurant has your order'], ['PREPARING', 'Preparing', 'Your food is being cooked'], ['OUT_FOR_DELIVERY', 'Out for delivery', 'On the way to you'], ['DELIVERED', 'Delivered', 'Enjoy your meal']]
 export const stepName = (status: string) => STEPS.find(s => s[0] === status)?.[1] ?? 'Cancelled'
@@ -85,7 +86,7 @@ function Placed({ order: o, cancel, restart, note, busy }: Props & { order: Orde
   if (o.status === 'DELIVERED') return <Rate order={o} skip={restart} done={m => { note(m); setSent(true) }} />
   const step = STEPS.findIndex(s => s[0] === o.status)
   return <><h2>{o.restaurant.name}</h2><p className="sub">About {o.minutes_left} min left</p>
-    <div className="stamp hit">Placed<small>{new Date(o.placed_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</small></div><Road step={step} />
+    <div className="stamp hit">Placed<small>{new Date(o.placed_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</small></div>{o.rider ? <RiderMap rider={o.rider} /> : <Road step={step} />}
     <ol className="track">{STEPS.map(([k, name, text], i) => <li key={k} className={i < step ? 'past' : i === step ? 'now' : ''} aria-current={i === step ? 'step' : undefined}>{name}{i === step && <small>{text}</small>}</li>)}</ol>
     <Rows items={o.items} /><dl className="sum"><Sum c={o} /></dl>
     {o.can_cancel && <div className="acts"><button className="btn" onClick={cancel} disabled={busy}>Cancel order</button></div>}

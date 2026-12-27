@@ -5,7 +5,7 @@ flowchart LR
   Web["Web app<br/>home, chat, ticket"] -->|"buttons: /api"| Commerce
   Web -->|"messages: /api/chat"| Genie["Genie<br/>AI loop, yes-check, confirmation id"]
   Genie <-->|"prompt, tool calls"| LLM["Gemini<br/>(swappable)"]
-  Genie -->|"MCP, 5-minute token"| MCP["/mcp<br/>9 tools"]
+  Genie -->|"MCP, 5-minute token"| MCP["/mcp<br/>11 tools"]
   Other["Claude, Cursor,<br/>MCP Inspector"] -->|"MCP, user's token"| MCP
   MCP --> Commerce["Commerce<br/>cart, preview, place"]
   Commerce --> Safety["Safety rules"]
@@ -18,7 +18,7 @@ One Node process serves all of it, in one container. The parts are separate file
 |---|---|
 | `src/commerce.ts` | Every rule about carts, prices, confirmations and orders. The API and the MCP tools both call it, so neither can skip a rule |
 | `src/safety.ts` | Decides whether a dish suits a person. Used in search, menus, cart, preview and again at order time |
-| `src/mcp.ts` | Describes the nine tools and their schemas. Holds no rules |
+| `src/mcp.ts` | Describes the eleven tools and their schemas. Holds no rules |
 | `src/genie.ts`, `src/consent.ts` | The agent, and the code that decides what counts as a yes |
 | `evals/` | Runs real conversations and scores the resulting orders against the raw dataset |
 
@@ -36,6 +36,7 @@ erDiagram
   users ||--o{ orders : places
   orders ||--|{ order_items : contains
   orders ||--o| feedback : gets
+  orders ||--o{ complaints : "has problems"
   users ||--o| chats : "talks in"
 ```
 
@@ -68,6 +69,10 @@ Other assistants hold their own id, so for them the second lock depends on the a
 **Order status comes from the clock.** The times for each stage are stored when the order is placed, so no background job is needed and restarts lose nothing.
 
 **The server pushes order updates.** The page opens one server-sent events stream per moving order, and hears about each new stage, including a cancellation made from another assistant. The server re-reads the order every 1.5 seconds while somebody is watching, which is simpler than a message queue and enough for one server.
+
+**The rider is simulated, and says so.** Its position is worked out from the clock, like the order status: as far along the straight line from restaurant to user as the delivery time says. The tool result marks it `simulated`, the map says so, and Genie calls it the demo rider. The map is a few OpenStreetMap tiles, so there is no map library, key or bill. The browser fetches those tiles, so OpenStreetMap can see roughly which area is shown.
+
+**Complaints are recorded, not resolved.** A complaint gets a short number that can be read aloud, and one order has at most one complaint of each kind. No support team stands behind the demo, so the tool's own reply says that no refund can be promised, instead of leaving that to the prompt.
 
 ## Trade-offs
 

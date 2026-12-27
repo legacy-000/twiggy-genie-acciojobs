@@ -43,6 +43,8 @@ Tags: **[M]** the brief requires it, **[G]** the brief calls it good to have, **
 - **FR25 [B]** Voice repeats allergies back. An unclear reply is never a yes.
 - **FR26 [B]** English and Hinglish.
 - **FR27 [+]** Feedback once per delivered order, through a ninth tool, `submit_feedback`.
+- **FR36 [+]** Ask where the rider is, and see it on a map. The rider is simulated, and the app says so.
+- **FR37 [+]** Report a problem with an order and get a complaint number to ask about later. It is only recorded: no refund is promised.
 - **FR28 [B]** Suggestions based on the time of day.
 
 ### Evals
