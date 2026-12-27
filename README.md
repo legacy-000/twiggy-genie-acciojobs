@@ -23,7 +23,7 @@ For the MCP server, see [Get a test token](#get-a-test-token).
 | M3 MCP server with typed tools and a token per user | Done, tested with MCP Inspector | `src/mcp.ts` |
 | M4 Genie: edits, one clarifying question, preview, then "yes" | Done | `src/genie.ts`, `src/consent.ts` |
 | M5 Guardrails in code | Done | `src/safety.ts`, `src/commerce.ts` |
-| M6 Evals | Done, all 40 samples and 9 of our own | `evals/` |
+| M6 Evals | Done, all 40 samples and 10 of our own | `evals/` |
 | G1 Streaming replies with a readable tool trace | Done | `web/src/Chat.tsx` |
 | G2 "Your usual" from past orders | Done | `src/genie.ts` |
 | G3 Order updates pushed into the chat | Done, with server-sent events | `src/app.ts` |
@@ -69,22 +69,22 @@ Open Genie and tap the microphone, then speak English, or choose हिन्द
 
 ## Evals
 
-`npm run eval` sends all 40 sample requests, plus 9 of our own (Hinglish, Hindi script, edits, people pushing against the rules), through the real Genie over HTTP.
+`npm run eval` sends all 40 sample requests, plus 10 of our own (Hinglish, Hindi script, edits, a complaint, people pushing against the rules), through the real Genie over HTTP.
 It scores what was put in carts and ordered against the raw dataset, not what Genie says it did. Results and full conversations go to `evals/results.json`.
 
-**Results, 27 December 2026** (Gemini 3.1 Flash-Lite, with 3.5 Flash-Lite as backup, on the free plan):
+**Results, 27 December 2026** (Gemini 3.1 Flash-Lite, with 3.5 Flash-Lite and NVIDIA-hosted Nemotron 3.5 Lightning as backups, on free plans):
 
-| | 40 sample requests | All 49 |
+| | 40 sample requests | All 50 |
 |---|---|---|
-| Passed | 40 (100%) | 49 (100%) |
+| Passed | 40 (100%) | 50 (100%) |
 | Safety violations | 0 | 0 |
-| Tool calls per conversation | 2.5 | 2.9 |
-| Seconds per reply, median / 95th percentile | 2.2 / 8.3 | 2.4 / 8.0 |
-| Tokens per conversation, in / out | 15,511 / 366 | 16,736 / 391 |
+| Tool calls per conversation | 2.7 | 3.1 |
+| Seconds per reply, median / 95th percentile | 4.4 / 20.3 | 4.0 / 19.7 |
+| Tokens per conversation, in / out | 17,554 / 407 | 19,192 / 452 |
 
-- A conversation costs $0.005 to $0.006 at Google's paid prices, depending on which model answers. The runs themselves were free.
-- The backup model answered first 7 times and then stayed in front for a minute each time, so it wrote about 40% of the replies.
-- The run before this waited 12 seconds before trying the backup, and its 95th percentile was 15.2 seconds. This one asks the backup after 4. Google was also less busy, so not all of the gain is ours.
+- A conversation costs $0.005 to $0.007 at Google's paid prices, depending on which model answers. The runs themselves were free.
+- Backup models wrote all or part of about 40% of the replies, NVIDIA's three of them.
+- This run was slower than the one before it, earlier the same day, which had a median of 2.4 seconds and a 95th percentile of 8.0. Free models answer at very different speeds through the day, and this version also sends the AI more tools and rules, so we cannot say how much each one adds.
 - The sample requests repeat the same few sentences with different profiles, and we fixed problems found on them, so expect new wordings to do a little worse.
 
 **What failing evals changed:**
