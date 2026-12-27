@@ -1,4 +1,4 @@
-export interface User { name: string; email: string; diet: string; allergens: string[]; city: string; address: string; budget: number | null }
+export interface User { name: string; email: string; diet: string; allergens: string[]; city: string; address: string; budget: number | null; lat: number; lng: number }
 export interface Dish { dish_id: string; name: string; price: number; veg_type: 'veg' | 'egg' | 'nonveg'; spice_level: number; rating: number; eta_minutes: number | null; allergens: string[] }
 export interface Restaurant { restaurant_id: string; name: string; cuisine: string; rating: number; travel_minutes: number | null; offer: string | null; is_open: boolean }
 export interface Found extends Restaurant { eta_minutes: number; matching_dishes: Dish[] }

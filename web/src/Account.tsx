@@ -1,13 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, say, type User } from './api.ts'
 import { Photo } from './food.tsx'
 import { GoogleButton } from './Google.tsx'
+import { CITIES, locate } from './place.ts'
 
 const DIETS = [['veg', 'Vegetarian'], ['eggetarian', 'Vegetarian and egg'], ['nonveg', 'Everything'], ['jain', 'Jain']] as const
 export const dietName = (d: string) => DIETS.find(x => x[0] === d)?.[1] ?? d
 const ALLERGENS = [['peanut', 'Peanut'], ['tree_nut', 'Tree nuts'], ['dairy', 'Dairy'], ['gluten', 'Gluten'], ['soy', 'Soy'], ['egg', 'Egg'], ['shellfish', 'Shellfish']] as const
 export const allergenName = (a: string) => ALLERGENS.find(x => x[0] === a)?.[1].toLowerCase() ?? a
-const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']
 
 /** Diet and allergies: also all that a friend joining a group order is asked. */
 export function Avoid({ user }: { user?: User }) {
@@ -19,15 +19,33 @@ export function Avoid({ user }: { user?: User }) {
 }
 
 function Food({ user }: { user?: User }) {
+  const [city, setCity] = useState(user?.city ?? 'Bengaluru'), [address, setAddress] = useState(user?.address ?? ''), [finding, setFinding] = useState(false), [said, setSaid] = useState('')
+  // The exact spot, kept for as long as the address still contains the words it came with
+  const [spot, setSpot] = useState(user && { lat: user.lat, lng: user.lng, words: user.address })
+  const typed = useRef(false), here = useRef(true)
+  const find = async (asked: boolean) => {
+    setFinding(true); setSaid('')
+    try {
+      const p = await locate()
+      if (!here.current || (!asked && typed.current)) return
+      setCity(p.city); setAddress(p.address); setSpot({ lat: p.lat, lng: p.lng, words: p.address })
+      setSaid(p.address ? 'Filled in from your location. Add your flat or house number. Address from OpenStreetMap.' : 'We found your city. Type your address below.')
+    } catch (e) { if (here.current) setSaid((e as Error).message) } finally { if (here.current) setFinding(false) }
+  }
+  useEffect(() => { here.current = true; if (!user) void find(false); return () => { here.current = false } }, []) // a new account asks straight away
+  const kept = spot && address.includes(spot.words) ? spot : undefined
   return <><Avoid user={user} />
-    <div className="pair"><label className="field">City<select name="city" defaultValue={user?.city ?? 'Bengaluru'}>{CITIES.map(c => <option key={c}>{c}</option>)}</select></label>
+    <button className="btn locate" type="button" disabled={finding} onClick={() => void find(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.500" /><path d="M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M12 12h.01" /></svg>{finding ? 'Finding you' : 'Use my current location'}</button>
+    <p className="usage" role="status">{said}</p>
+    <div className="pair"><label className="field">City<select name="city" value={city} onChange={e => { typed.current = true; setCity(e.target.value); setSpot(undefined) }}>{Object.keys(CITIES).map(c => <option key={c}>{c}</option>)}</select></label>
       <label className="field">Budget per order, ₹<input name="budget" type="number" min={1} max={100000} placeholder="No limit" defaultValue={user?.budget ?? ''} /></label></div>
-    <label className="field">Delivery address<input name="address" required minLength={5} maxLength={300} defaultValue={user?.address} autoComplete="street-address" /></label>
+    <label className="field">Delivery address<input name="address" required minLength={5} maxLength={300} value={address} onChange={e => { typed.current = true; setAddress(e.target.value) }} autoComplete="street-address" /></label>
+    {kept && <><input type="hidden" name="lat" value={kept.lat} /><input type="hidden" name="lng" value={kept.lng} /></>}
   </>
 }
 const read = (form: HTMLFormElement) => {
-  const f = new FormData(form)
-  return { diet: f.get('diet'), allergens: f.getAll('allergens'), city: f.get('city'), address: String(f.get('address')).trim(), budget: f.get('budget') ? Number(f.get('budget')) : null }
+  const f = new FormData(form), spot = f.has('lat') ? { lat: Number(f.get('lat')), lng: Number(f.get('lng')) } : {}
+  return { diet: f.get('diet'), allergens: f.getAll('allergens'), city: f.get('city'), address: String(f.get('address')).trim(), budget: f.get('budget') ? Number(f.get('budget')) : null, ...spot }
 }
 
 export function SignIn({ done }: { done: (u: User) => void }) {
