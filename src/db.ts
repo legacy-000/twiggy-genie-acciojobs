@@ -154,6 +154,9 @@ const SCHEMA = [
   `ALTER TABLE feedback ADD COLUMN IF NOT EXISTS shared boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS reply text`,
   `CREATE TABLE IF NOT EXISTS dish_ratings (
     order_id text NOT NULL REFERENCES orders ON DELETE CASCADE, dish_id text NOT NULL REFERENCES dishes, stars int NOT NULL CHECK (stars BETWEEN 1 AND 5), PRIMARY KEY (order_id, dish_id))`,
+  `CREATE TABLE IF NOT EXISTS places (
+    id serial PRIMARY KEY, user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE, label text NOT NULL, city text NOT NULL, address text NOT NULL,
+    lat float8 NOT NULL, lng float8 NOT NULL, UNIQUE (user_id, label))`,
   // Genie's conversation, and the preview waiting for a yes
   `CREATE TABLE IF NOT EXISTS chats (
     user_id uuid PRIMARY KEY REFERENCES users ON DELETE CASCADE, messages jsonb NOT NULL, gate jsonb,

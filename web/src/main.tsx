@@ -6,6 +6,7 @@ import { Chat, did, doing, type Entry } from './Chat.tsx'
 import { Credits, GenieMark, Heat, Mark } from './food.tsx'
 import { Connect } from './Connect.tsx'
 import { Friend } from './Friend.tsx'
+import { locate, meansHere } from './place.ts'
 import { Partner } from './Partner.tsx'
 import { Home } from './Home.tsx'
 import { stepName, Ticket } from './Ticket.tsx'
@@ -57,6 +58,8 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
     return () => clearInterval(t)
   }, [group?.code, note])
 
+  const [labels, setLabels] = useState<string[]>([])
+  useEffect(() => { api<{ places: { label: string; address: string }[] }>('GET', '/api/me/places').then(r => setLabels(r.places.filter(p => p.address !== user.address).map(p => p.label)), () => {}) }, [user])
   const showTicket = () => { if (!small()) setTicketOpen(true) }
 
   useEffect(() => {
@@ -140,8 +143,10 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
     const edit = (f: (e: Extract<Entry, { kind: 'genie' }>) => Partial<Extract<Entry, { kind: 'genie' }>>) => setEntries(x => x.map(e => (e.id === id && e.kind === 'genie' ? { ...e, ...f(e) } : e)))
     const seen: Dish[] = []
     let onTicket = undefined as string[] | undefined
-    let text = ''
+    let text = '', moved = false
     try {
+      // Shared only when the person asks for it in this message
+      const here = meansHere(message) ? await locate().catch(e => { note(say(e), true) }) : undefined
       await chat(message, e => {
         if (e.type === 'text') { text += e.delta; edit(() => ({ text })); onText?.(e.delta) }
         else if (e.type === 'tool') edit(x => ({ steps: [...x.steps, { id: e.id, name: e.name, text: doing(e.name), done: false }] }))
@@ -155,11 +160,13 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
           if (e.name === 'add_to_cart' || e.name === 'preview_order') onTicket = d.items.length ? d.items.map((i: any) => i.dish_id) : undefined
           if (e.name === 'add_to_cart') { result.preview = undefined; setCart(d); setPreview(undefined); setOrder(undefined); showTicket() }
           if (e.name === 'preview_order') { result.preview = d; setCart(d); setPreview(d); setOrder(undefined); showTicket() }
+          if (e.name === 'set_delivery_address') { result.preview = undefined; setPreview(undefined); moved = true }
           if (e.name === 'place_order') { if (d.order) { result.placed = true; placed(d.order); showTicket() } else setPreview(p => p && { ...p, confirmation_id: undefined, second: d.reasons }) }
           if (e.name === 'track_order' || e.name === 'cancel_order') { setOrder(p => (p?.order_id === d.order_id ? { ...d, delivery: p!.delivery, arrival: p!.arrival } : d)); setPreview(undefined) }
         }
-      })
+      }, here?.address ? here : undefined)
     } catch (e) { result.failed = true; result.text = say(e); onText?.(`${text ? ' ' : ''}${say(e)}`); note(say(e), true) }
+    if (moved) void api<{ user: User }>('GET', '/api/me').then(r => setUser(r.user), () => {})
     // Once the ticket has changed, only its own dishes: another restaurant's version would show the wrong price
     // Otherwise the dishes Genie actually talks about, one of each kind
     const names = new Set<string>(), said = text.toLowerCase()
@@ -172,7 +179,7 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
 
   const allergies = user.allergens.map(allergenName), diet = dietName(user.diet)
   const checked = [user.diet !== 'nonveg' && diet, ...allergies.map(a => `no ${a}`)].filter(Boolean).join(', ') || 'Nothing to avoid'
-  const replies = preview ? ['Yes, place it', 'Make it two', 'Something else'] : active(order) ? [order!.rider ? 'Where is my rider?' : 'Where is my order?', 'I have a problem with my order'] : order?.status === 'DELIVERED' ? ['My food was cold', 'An item is missing', 'It was great, 5 stars'] : cart?.items.length ? ['Make it two', 'Something less spicy', 'That’s all'] : [...(past ? ['My usual'] : []), 'Something spicy under 300', 'A light dinner', 'Kuch meetha chahiye']
+  const replies = preview ? ['Yes, place it', 'Make it two', ...labels.slice(0, 2).map(l => `Deliver to ${l}`), 'Deliver to my current location', 'Deliver somewhere else'] : active(order) ? [order!.rider ? 'Where is my rider?' : 'Where is my order?', 'I have a problem with my order'] : order?.status === 'DELIVERED' ? ['My food was cold', 'An item is missing', 'It was great, 5 stars'] : cart?.items.length ? ['Make it two', 'Something less spicy', 'That’s all'] : [...(past ? ['My usual'] : []), 'Something spicy under 300', 'A light dinner', 'Kuch meetha chahiye']
   const front = small() && ticketOpen // on a phone only the top layer can be reached
   return <div className="app">
     <main className="shop" inert={front || (small() && chatOpen)}>

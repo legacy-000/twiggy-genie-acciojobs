@@ -5,7 +5,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { LanguageModel } from 'ai'
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express'
 import { z } from 'zod'
-import { Auth, EvalProfile, GoogleProfile, JoinGroup, LogIn, ProfileChange, SignUp, type TokenKind } from './auth.ts'
+import { Auth, EvalProfile, GoogleProfile, JoinGroup, LogIn, point, ProfileChange, SignUp, type TokenKind } from './auth.ts'
 import { Commerce, ISSUES, MAX_QUANTITY, type User } from './commerce.ts'
 import type { Db } from './db.ts'
 import { Deliveries } from './deliveries.ts'
@@ -17,6 +17,7 @@ import { Kitchen, NewDish, NewOffer } from './kitchen.ts'
 import { createMcpServer } from './mcp.ts'
 import { OAuth } from './oauth.ts'
 import { GoogleStaff, Partners, RegisterRestaurant, RegisterRider, type Login, type Staff } from './partners.ts'
+import { NewPlace, Places, readMapsLink } from './places.ts'
 import { Reviews } from './reviews.ts'
 
 const COOKIE = 'twiggy_session'
@@ -82,6 +83,13 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
   })
   app.get('/api/me', anyone, (_req, res) => { res.json({ user: me(res) }) })
   app.patch('/api/me', session, async (req, res) => { res.json({ user: await auth.updateProfile(me(res), ProfileChange.parse(req.body)) }) })
+  // ---- saved addresses. Web session only, so an assistant's token cannot read them ----
+  const places = new Places(db)
+  app.get('/api/me/places', session, async (_req, res) => { res.json({ places: await places.list(me(res)) }) })
+  app.post('/api/me/places', session, async (req, res) => { res.status(201).json({ places: await places.save(me(res), NewPlace.parse(req.body)) }) })
+  app.delete('/api/me/places/:id', session, async (req, res) => { res.json({ places: await places.remove(me(res), z.coerce.number().int().min(1).max(2 ** 31 - 1).parse(req.params.id)) }) })
+  // Also needed while signing up, so it works without a login
+  app.post('/api/maps-link', limit(20, byIp), async (req, res) => { res.json(await readMapsLink(z.object({ url: z.string().max(2000) }).parse(req.body).url)) })
   app.post('/api/me/mcp-token', session, async (_req, res) => { res.status(201).json(await auth.issueToken(me(res).id, 'mcp')) })
   app.delete('/api/me/mcp-tokens', session, async (_req, res) => { await auth.revokeAll(me(res).id, 'mcp'); res.status(204).end() })
 
@@ -188,11 +196,12 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
   app.get('/api/chat', session, async (_req, res) => { res.json({ ready: !!genie.model, messages: await genie.history(me(res)) }) })
   app.delete('/api/chat', session, async (_req, res) => { await genie.clear(me(res)); res.status(204).end() })
   app.post('/api/chat', session, limit(20, (_req, res) => me(res).id), limit(60, byIp), async (req, res) => {
-    const { message } = z.object({ message: z.string().trim().min(1).max(1000) }).parse(req.body), user = me(res)
+    const { message, here } = z.object({ message: z.string().trim().min(1).max(1000), here: NewPlace.omit({ label: true }).required().optional() }).parse(req.body), user = me(res)
+    if (here) point(here.city, here.lat, here.lng)
     genie.begin(user)
     res.set({ 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' }).flushHeaders()
     // If the browser goes away the turn still finishes, so an order is never left half recorded
-    await genie.reply(user, message, `http://127.0.0.1:${req.socket.localPort}/mcp`, e => { if (!res.destroyed) res.write(JSON.stringify(e) + '\n') })
+    await genie.reply(user, message, `http://127.0.0.1:${req.socket.localPort}/mcp`, e => { if (!res.destroyed) res.write(JSON.stringify(e) + '\n') }, here)
     res.end()
   })
 

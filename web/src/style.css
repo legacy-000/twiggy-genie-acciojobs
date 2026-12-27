@@ -508,6 +508,30 @@ dialog header .btn{flex:none}
 @container (max-aspect-ratio:1/1){.drawn{right:50%;top:31%;width:min(70%,42cqh);transform:translate(50%,-50%)}}
 @media(min-width:821px){.hero+.shelf{padding-top:46px}}
 .plates{align-items:flex-start}
-.locate{display:flex;align-items:center;gap:10px;margin-top:20px}
-.locate svg{width:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
-.locate + .usage{margin-top:8px}
+.where{margin-top:26px}
+.where .btn{margin-top:0}
+.ways{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.ways .btn{flex:1 1 auto;display:flex;align-items:center;justify-content:center;gap:9px}
+.ways svg{width:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.lookup{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
+.lookup .btn{height:50px}
+.where>.usage,.where>.err{margin-top:8px}
+.field textarea{border:1.5px solid var(--soft);border-radius:10px;padding:10px 14px;background:color-mix(in srgb,var(--ground) 88%,#fff)}
+.saved{display:grid;gap:8px;margin-bottom:12px}
+.saved li,dialog .saved li{display:grid;grid-template-columns:minmax(0,1fr) 44px;padding:0;border:1px solid var(--line);border-radius:10px}
+.saved li:has([aria-pressed=true]){border-color:var(--accent);background:color-mix(in srgb,var(--ground) 90%,var(--accent))}
+.saved button{border:0;background:none;min-height:44px}
+.pick{display:grid;padding:9px 4px 9px 14px;text-align:left;line-height:1.35}
+.pick span{font-size:16px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drop{display:grid;place-items:center}
+.drop svg{width:20px;stroke:var(--soft);stroke-width:2;stroke-linecap:round}
+.pinmap{position:relative;margin-top:12px}
+.ground{position:relative;overflow:hidden;border-radius:10px;background:#cfd8cf;cursor:grab;touch-action:none;user-select:none}
+.ground:active{cursor:grabbing}
+.ground img{position:absolute;width:256px;height:256px;max-width:none;pointer-events:none}
+.pin{position:absolute;left:50%;top:50%;width:36px;margin:-46px 0 0 -18px;fill:#c0341d;stroke:#fff;stroke-width:2;pointer-events:none;filter:drop-shadow(0 3px 3px #0006)}
+.pin circle{fill:#fff;stroke:none}
+.zoom{position:absolute;right:10px;top:10px;display:grid;gap:6px}
+.zoom button{width:44px;height:44px;border:0;border-radius:8px;background:#17120ae6;color:#fbf4e6;font-size:25px;line-height:1}
+.pinmap a{position:absolute;right:0;top:260px;padding:1px 6px;background:#ffffffd9;color:#222;font-size:13px;line-height:18px}
+.gate .pinmap .btn.main,.pinmap .btn.main{width:100%;margin-top:10px}

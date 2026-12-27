@@ -1,10 +1,16 @@
 import type { Rider } from './api.ts'
 
-const W = 352, H = 220, TILE = 256
+export const TILE = 256
+const W = 352, H = 220
 /** Where a place falls on the whole-world map at this zoom, in pixels. */
-const at = (p: { lat: number; lng: number }, zoom: number) => {
+export const at = (p: { lat: number; lng: number }, zoom: number) => {
   const world = TILE * 2 ** zoom, s = Math.sin((p.lat * Math.PI) / 180)
   return { x: ((p.lng + 180) / 360) * world, y: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world }
+}
+/** The other way round: the place at a pixel. */
+export const whereIs = (p: { x: number; y: number }, zoom: number) => {
+  const world = TILE * 2 ** zoom
+  return { lat: (Math.atan(Math.sinh(Math.PI * (1 - (2 * p.y) / world))) * 180) / Math.PI, lng: (p.x / world) * 360 - 180 }
 }
 const pc = (n: number, of: number) => `${(n / of) * 100}%`
 

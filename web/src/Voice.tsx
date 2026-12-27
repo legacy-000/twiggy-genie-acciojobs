@@ -45,7 +45,7 @@ export function Voice({ talk, waiting, allergies, close }: { talk: Talk; waiting
       clearTimeout(silence)
       if (over()) return
       if (!said) { setCaption('Genie is still busy with your last request. Try again in a moment.'); return setStage('idle') }
-      const facts = said.preview && !said.failed ? beforeYes(said.text, said.preview.total, allergies, lang === 'hi-IN') : ''
+      const facts = said.preview && !said.failed ? beforeYes(said.text, said.preview.total, allergies, lang === 'hi-IN', said.preview.delivery_address) : ''
       setCaption(withFacts(said.text, facts))
       await mouthNow.end(facts)
       if (over()) return

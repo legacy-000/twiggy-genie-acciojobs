@@ -7,7 +7,7 @@ import { Voice, type Talk } from './Voice.tsx'
 export interface Step { id: string; name: string; text: string; done: boolean }
 export type Entry = { id: number } & ({ kind: 'me'; text: string } | { kind: 'note'; text: string; bad?: boolean } | { kind: 'genie'; text: string; steps: Step[]; dishes: Dish[]; onTicket?: boolean; done: boolean })
 
-const DOING: Record<string, string> = { search_restaurants: 'Searching nearby', get_menu: 'Reading the menu', add_to_cart: 'Updating your ticket', view_cart: 'Checking your ticket', preview_order: 'Preparing your preview', place_order: 'Placing your order', track_order: 'Checking your order', cancel_order: 'Cancelling the order', submit_feedback: 'Saving your feedback', file_complaint: 'Recording your complaint', list_complaints: 'Checking your complaints' }
+const DOING: Record<string, string> = { search_restaurants: 'Searching nearby', get_menu: 'Reading the menu', add_to_cart: 'Updating your ticket', view_cart: 'Checking your ticket', preview_order: 'Preparing your preview', place_order: 'Placing your order', track_order: 'Checking your order', cancel_order: 'Cancelling the order', submit_feedback: 'Saving your feedback', file_complaint: 'Recording your complaint', list_complaints: 'Checking your complaints', set_delivery_address: 'Changing the address' }
 export const doing = (tool: string) => DOING[tool] ?? 'Working'
 /** What a tool call did, in plain words. */
 export function did(tool: string, ok: boolean, d: any): string {
@@ -22,6 +22,7 @@ export function did(tool: string, ok: boolean, d: any): string {
     case 'cancel_order': return 'Cancelled the order'
     case 'file_complaint': return `${d.already_recorded ? 'Found' : 'Recorded'} complaint ${d.complaint.complaint_id}`
     case 'list_complaints': return `Found ${d.complaints.length} complaint${d.complaints.length === 1 ? '' : 's'}`
+    case 'set_delivery_address': return `Delivering to ${d.delivery_address}, ${d.city}`
     default: return doing(tool)
   }
 }

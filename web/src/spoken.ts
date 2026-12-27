@@ -21,11 +21,12 @@ export function sentences(buffer: string): { ready: string[]; rest: string } {
 
 /**
  * Facts a listener needs before saying yes, taken from the preview and profile, not from the AI:
- * the allergies that were checked, and the total if Genie left it out.
+ * the allergies that were checked, and the total and address if Genie left them out.
  */
-export function beforeYes(reply: string, total: number, allergies: string[], hindi: boolean): string {
+export function beforeYes(reply: string, total: number, allergies: string[], hindi: boolean, address = ''): string {
   const said = reply.replaceAll(',', ''), out: string[] = []
   if (!new RegExp(`(?<!\\d)${total}(?!\\d)`).test(said)) out.push(hindi ? `Total ₹${total} hai.` : `The total is ₹${total}.`)
+  if (address && !reply.toLowerCase().includes(address.split(',')[0]!.trim().toLowerCase())) out.push(hindi ? `Delivery ${address} par hogi.` : `It goes to ${address}.`)
   if (allergies.length) out.push(hindi ? `${allergies.join(' aur ')} ki allergy check kar li hai.` : `I checked it for your ${allergies.join(' and ')} allergy.`)
   return out.join(' ')
 }

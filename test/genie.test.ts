@@ -58,6 +58,7 @@ test('replies in the language the user is using', () => {
   assert.equal(replyLanguage(['ek medu vada add kar do']), 'Hinglish')
   assert.equal(replyLanguage(['ek medu vada add kar do', 'yes']), 'Hinglish')
   assert.equal(replyLanguage(['kuch meetha chahiye', 'show me something else please']), 'English')
+  assert.equal(replyLanguage(['flat 5, Rose Villa, Jayanagar mein bhejo']), 'Hinglish')
   assert.equal(replyLanguage(['yes']), 'English')
   assert.equal(replyLanguage(['एक डोसा']), 'Hinglish')
 })

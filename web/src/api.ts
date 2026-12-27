@@ -36,8 +36,8 @@ export async function api<T>(method: string, path: string, body?: unknown, token
 }
 
 /** Reads Genie's reply as it is written, one JSON event per line. */
-export async function chat(message: string, on: (e: ChatEvent) => void) {
-  const reader = (await request('POST', '/api/chat', { message })).body!.pipeThrough(new TextDecoderStream()).getReader()
+export async function chat(message: string, on: (e: ChatEvent) => void, here?: { city: string; address: string; lat: number; lng: number }) {
+  const reader = (await request('POST', '/api/chat', { message, here })).body!.pipeThrough(new TextDecoderStream()).getReader()
   let rest = '', finished = false
   for (;;) {
     const { done, value } = await reader.read()

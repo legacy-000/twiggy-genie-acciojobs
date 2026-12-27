@@ -26,19 +26,19 @@ const diet = z.preprocess(v => (typeof v === 'string' ? v.trim().toLowerCase().r
 const budget = z.number().int().positive().max(100_000).nullable()
 
 export const EvalProfile = z.object({ diet, allergens: allergens.default([]), city, budget: budget.optional() })
-const profileFields = {
+export const ProfileFields = {
   name: z.string().trim().max(80), diet, allergens, city, address: z.string().trim().min(5).max(300),
   lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), budget,
 }
 export const JoinGroup = z.object({ name: z.string().trim().min(1).max(40), diet, allergens: allergens.default([]) })
 export const SignUp = z.object({
   email: z.email().max(200).transform(e => e.toLowerCase()), password: z.string().min(8).max(200),
-  ...profileFields, name: profileFields.name.default(''), allergens: allergens.default([]),
-  lat: profileFields.lat.optional(), lng: profileFields.lng.optional(), budget: budget.default(null),
+  ...ProfileFields, name: ProfileFields.name.default(''), allergens: allergens.default([]),
+  lat: ProfileFields.lat.optional(), lng: ProfileFields.lng.optional(), budget: budget.default(null),
 })
 export const GoogleProfile = SignUp.omit({ email: true, password: true })
 export const LogIn = z.object({ email: z.string().max(200).transform(e => e.trim().toLowerCase()), password: z.string().max(200) })
-export const ProfileChange = z.object(profileFields).partial()
+export const ProfileChange = z.object(ProfileFields).partial()
 
 /** Public on purpose, and listed in the README: shared logins for reviewers, holding nothing private. */
 export const DEMO = { password: 'twiggy-demo', logins: [
@@ -104,6 +104,7 @@ export class Auth {
       const p = { ...d, address: `City centre, ${d.city}`, ...point(d.city), offers: true }
       if (await this.insert(p, email, await hashPassword(DEMO.password))) continue
       await this.db.query('UPDATE users SET name=$2,diet=$3,allergens=$4,city=$5,address=$6,lat=$7,lng=$8,budget=$9 WHERE email=$1', [email, p.name, p.diet, p.allergens, p.city, p.address, p.lat, p.lng, p.budget])
+      await this.db.query('DELETE FROM places WHERE user_id=(SELECT id FROM users WHERE email=$1)', [email])
     }
   }
 
@@ -113,6 +114,10 @@ export class Auth {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT DO NOTHING RETURNING ${USER_COLUMNS}`,
       [randomUUID(), email, password, p.name, p.diet, p.allergens, p.city, p.address, p.lat, p.lng, p.budget, p.offers, sub])
     return rows[0]
+  }
+
+  async find(id: string): Promise<User> {
+    return (await this.db.query<User>(`SELECT ${USER_COLUMNS} FROM users WHERE id=$1`, [id])).rows[0]!
   }
 
   async updateProfile(user: User, change: z.output<typeof ProfileChange>): Promise<User> {
@@ -144,7 +149,7 @@ export class Auth {
   async revokeAll(userId: string, kind: TokenKind) { await this.db.query('DELETE FROM tokens WHERE user_id=$1 AND kind=$2', [userId, kind]) }
 }
 
-function point(cityName: string, lat?: number, lng?: number) {
+export function point(cityName: string, lat?: number, lng?: number) {
   const centre = CITIES[cityName]!
   if (lat === undefined || lng === undefined) return centre
   if (distanceKm(centre, { lat, lng }) > 60) throw new AppError('address_outside_city', `That location is not in ${cityName}.`)

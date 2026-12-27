@@ -63,6 +63,8 @@ erDiagram
 
 Other assistants hold their own id, so for them the second lock depends on the assistant. The server cannot see the person behind it. `place_order` is marked destructive so that clients can ask first.
 
+**Where to deliver.** Genie names the address with every preview. "Send it to Home", a spoken address or "my current location" goes to `set_delivery_address`, which only Genie has: an outside assistant can order, but not redirect the food. Code, not the AI, checks that the user really said the address, and any change cancels the old preview, so the yes is always to the address just read back.
+
 **Ask or act.** The profile answers the usual questions (diet, allergies, address, budget), so Genie never asks them. If a message names a food or a real limit, Genie acts and shows a preview, which is easy to correct and costs nothing. It asks one question only when there is nothing to search for, or when two readings lead to very different orders.
 
 **Allergies are filtered before the model sees anything.** Unsafe dishes are left out of results and counted, so Genie can explain the gap but has nothing unsafe to offer. An allergy the dataset does not cover, such as sesame, is refused at sign-up, because accepting it would promise a check we cannot make.

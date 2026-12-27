@@ -13,14 +13,42 @@ export const shortAddress = (a: Record<string, string> = {}) =>
 
 export interface Spot { city: string; address: string; lat: number; lng: number }
 
+const osm = async (path: string) => {
+  const r = await fetch(`https://nominatim.openstreetmap.org/${path}&format=jsonv2&addressdetails=1&accept-language=en`, { signal: AbortSignal.timeout(8000) })
+  if (!r.ok) throw new Error()
+  return r.json()
+}
+const inCity = (lat: number, lng: number) => {
+  const city = cityAt(lat, lng)
+  if (!city) throw new Error(`That is outside our delivery area. Twiggy delivers in ${Object.keys(CITIES).join(', ')}.`)
+  return city
+}
+
+/** The city and street address of a spot. Without a street name the spot is still good. */
+export async function describe(latitude: number, longitude: number): Promise<Spot> {
+  const lat = Number(latitude.toFixed(5)), lng = Number(longitude.toFixed(5)), city = inCity(lat, lng)
+  return { city, address: await osm(`reverse?zoom=18&lat=${lat}&lon=${lng}`).then(r => shortAddress(r.address), () => ''), lat, lng }
+}
+
+/** Up to four places with this name, near the chosen city first. The person picks: the first match is often not the one they mean. Only runs when asked, never while typing. */
+export async function search(text: string, near: string): Promise<Spot[]> {
+  const [y, x] = CITIES[near]!
+  const hits: any[] = await osm(`search?limit=6&countrycodes=in&viewbox=${x - 0.4},${y + 0.4},${x + 0.4},${y - 0.4}&q=${encodeURIComponent(text)}`).catch(() => { throw new Error('The map search did not answer. Try again, or type your address below.') })
+  const spots = hits.flatMap(h => {
+    const lat = Number(Number(h.lat).toFixed(5)), lng = Number(Number(h.lon).toFixed(5)), city = cityAt(lat, lng), street = shortAddress(h.address)
+    return city ? [{ city, address: h.name && !street.startsWith(h.name) ? `${h.name}, ${street}` : street, lat, lng }] : []
+  }).filter((s, i, all) => s.address && all.findIndex(x => x.address === s.address) === i).slice(0, 4)
+  if (!spots.length) throw new Error('We could not find that place where we deliver. Try the street and area, or choose it on the map.')
+  return spots
+}
+
+/** Asking Genie to deliver to where they are now, in English, Hinglish or Hindi. */
+export const meansHere = (text: string) => /\b(current|present|my|meri|mera|live) (exact )?(location|position)\b|\bwhere i am\b|\bi am here\b|\b(yahin|yahan) (par |pe )?(bhej|deliver|mangwa)|(करंट|मेरी|मौजूदा) (लोकेशन|जगह)/iu.test(text)
+
 /** Asks the browser where the person is. The browser asks them first. */
 export async function locate(): Promise<Spot> {
   if (!navigator.geolocation) throw new Error('This browser cannot share a location. Type your address below.')
   const { coords } = await new Promise<GeolocationPosition>((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 }))
-    .catch((e: GeolocationPositionError) => { throw new Error(e.code === 1 ? 'Location is off for this site. Type your address below, or allow it in your browser and try again.' : 'We could not find where you are. Type your address below.') })
-  const lat = Number(coords.latitude.toFixed(5)), lng = Number(coords.longitude.toFixed(5)), city = cityAt(lat, lng)
-  if (!city) throw new Error(`You are outside our delivery area. Twiggy delivers in ${Object.keys(CITIES).join(', ')}.`)
-  const address = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=en&lat=${lat}&lon=${lng}`, { signal: AbortSignal.timeout(8000) })
-    .then(async r => (r.ok ? shortAddress((await r.json()).address) : ''), () => '')
-  return { city, address, lat, lng }
+    .catch((e: GeolocationPositionError) => { throw new Error(e.code === 1 ? 'Location is off for this site. Allow it in your browser, or use one of the other ways below.' : 'We could not find where you are. Use one of the other ways below.') })
+  return describe(coords.latitude, coords.longitude)
 }
