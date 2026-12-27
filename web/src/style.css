@@ -468,3 +468,4 @@ dialog header .btn{margin:0}
 .sound summary{cursor:pointer}
 .added .link{display:inline;width:auto;margin:0 0 0 8px}
 @media(max-width:600px){.trio{grid-template-columns:minmax(0,1fr)}}
+.sound .btn{margin-top:14px}
