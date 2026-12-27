@@ -38,6 +38,11 @@ erDiagram
   orders ||--o| feedback : gets
   orders ||--o{ complaints : "has problems"
   users ||--o| chats : "talks in"
+  users ||--o{ groups : hosts
+  groups ||--o{ group_members : "is joined by"
+  group_members ||--o{ group_items : adds
+  oauth_clients ||--o{ oauth_requests : "asks through"
+  users ||--o{ oauth_requests : allows
 ```
 
 - `confirmations` holds a fingerprint of the exact cart, prices, address and profile that was previewed, with an expiry and the time it was used. `orders.confirmation_id` is unique, so the database itself refuses a second order from one confirmation.
@@ -74,6 +79,10 @@ Other assistants hold their own id, so for them the second lock depends on the a
 
 **Complaints are recorded, not resolved.** A complaint gets a short number that can be read aloud, and one order has at most one complaint of each kind. No support team stands behind the demo, so the tool's own reply says that no refund can be promised, instead of leaving that to the prompt.
 
+**Group orders fill the host's cart, and nothing else changes.** Friends open an unguessable link, say what they cannot eat, and add dishes. The host still previews and says yes, so every limit applies to the whole order, and a dish added after the preview voids it. A dish must suit both the friend and the host, because food on one table gets shared. A friend is told that a dish does not suit everyone, never whose allergy it is.
+
+**Assistants can connect by login.** The MCP SDK handles the OAuth protocol, with PKCE. We store the request, ask the user on our own page, and issue the same kind of token as before, so nothing behind `/mcp` had to change. An assistant can call itself anything, so the page also shows the address that access is sent to.
+
 ## Trade-offs
 
 | Chosen | Instead of | Gain | Cost |
@@ -83,7 +92,7 @@ Other assistants hold their own id, so for them the second lock depends on the a
 | Small, fast AI model with code around it | A larger model with a longer prompt | Quick replies, and safety that does not depend on the model | Plainer conversation, and more code |
 | Reading a yes from a list of known words | Asking the AI whether it was a yes | It cannot be talked round | An unusual yes is asked again |
 | Status worked out from the clock | A background job | Survives restarts and sleeping servers | Stages cannot react to events, such as a late rider |
-| Bearer tokens | OAuth | Matches the brief's test contract | Users paste a token by hand |
+| Our own small login for assistants | An outside login service | No extra account or cost, and it issues the same token the brief asks for | More security code to look after |
 
 ## Known limits
 
@@ -91,4 +100,4 @@ Other assistants hold their own id, so for them the second lock depends on the a
 - Addresses typed without coordinates use the city centre for delivery time.
 - Voice depends on the browser's own speech service, and some browsers do not report how sure they are. Then only the yes-check guards against mishearing.
 - The yes-check knows English, Hinglish and common Hindi. An unknown wording is treated as "not yet", so Genie asks again.
-- Assistants connect with a pasted token, not OAuth.
+- Assistant logins last 30 days and are not renewed by themselves: the user allows it again.

@@ -30,7 +30,8 @@ For the MCP server, see [Get a test token](#get-a-test-token).
 | Bonus: voice in and out | Done | `web/src/Voice.tsx` |
 | Bonus: Hinglish | Done | `src/consent.ts` |
 | Bonus: suggestions by time of day | Done; weather is not used | `web/src/Home.tsx` |
-| Bonus: group orders | Not built | |
+| Bonus: group orders, where friends add dishes from a shared link | Done | `src/group.ts`, `web/src/Friend.tsx` |
+| Ours: assistants connect by login (OAuth), as well as by token | Done, tested with the official MCP client, not yet with Claude or Cursor | `src/oauth.ts` |
 | Ours: ask where the rider is, with a map | Done, with a simulated rider | `src/commerce.ts`, `web/src/RiderMap.tsx` |
 | Ours: complaints with a number to ask about later | Done; recorded only, there is no support team or refund | `src/commerce.ts` |
 | Ours: ratings after delivery | Done | `web/src/Ticket.tsx` |
@@ -109,6 +110,8 @@ Send it to `http://localhost:3000/mcp` (Streamable HTTP) as `Authorization: Bear
 These accounts pay list prices, without our sample offers, so totals can be checked against the dataset.
 
 ## Connect an assistant
+
+Assistants that support login need only the address `https://<your-app>/mcp`: they send you to Twiggy, and you choose Allow. The others use a token, as below.
 
 - **Claude:** Settings, Connectors, Add custom connector. Enter `https://<your-app>/mcp`, choose request headers, and add `Authorization` with the value `Bearer <token>`.
 - **MCP Inspector:** `npx @modelcontextprotocol/inspector`, transport Streamable HTTP, same URL and header.
