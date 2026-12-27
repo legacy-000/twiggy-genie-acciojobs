@@ -428,3 +428,22 @@ dialog header .btn{margin:0}
 .friend h2{margin-top:30px;font-size:26px;font-weight:600}
 .friend p{margin-top:10px}
 .friend .menu li{padding:12px 0;border-bottom:1px solid var(--line)}
+
+/* restaurant and rider side */
+.gate form a,.partner a{color:inherit}
+.partner p .link{display:inline;width:auto;margin:0}
+.jobs{display:grid;gap:14px;margin-top:14px}
+.jobs li{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,200px);gap:16px;align-items:start;padding:18px;border-radius:12px;background:color-mix(in srgb,var(--ground) 88%,#fff)}
+.jobs h3{font-size:22px;font-weight:650}
+.jobs small{color:var(--soft);font-size:16px}
+.jobs .field{margin:0}
+@media(max-width:600px){.jobs li{grid-template-columns:minmax(0,1fr)}}
+
+.facts9{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:22px 28px;margin-top:28px}
+.facts9 dt{color:var(--soft)}
+.facts9 dd{font-size:36px;font-weight:650;line-height:1.15;font-variant-numeric:tabular-nums}
+.bars{display:grid;gap:10px;margin-top:14px}
+.bars li{display:grid;grid-template-columns:160px minmax(0,1fr) 48px;gap:14px;align-items:center}
+.bars i{height:18px;min-width:2px;border-radius:4px;background:var(--accent)}
+.bars b{text-align:right;font-variant-numeric:tabular-nums}
+.gate form .link + .link{margin-left:18px}

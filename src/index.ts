@@ -4,6 +4,7 @@ import { Catalog } from './catalog.ts'
 import { Commerce } from './commerce.ts'
 import { openDb } from './db.ts'
 import { modelFromEnv } from './model.ts'
+import { Partners } from './partners.ts'
 
 try { process.loadEnvFile() } catch { /* no .env file: defaults are fine */ }
 
@@ -12,6 +13,9 @@ if (!url && process.env.NODE_ENV === 'production') throw new Error('Set DATABASE
 const db = await openDb(url, '.data/db')
 await new Auth(db).seedDemo()
 const commerce = new Commerce(db, await Catalog.load(db), Number(process.env.SIM_SPEED) || 10)
+const partners = new Partners(db, commerce)
+await partners.seedDemo()
+await partners.seedAdmin()
 const model = modelFromEnv()
 if (!model) console.log('No GEMINI_API_KEY: Genie chat is off, everything else works.')
 const port = Number(process.env.PORT) || 3000

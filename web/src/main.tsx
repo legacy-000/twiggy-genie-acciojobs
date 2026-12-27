@@ -6,6 +6,7 @@ import { Chat, did, doing, type Entry } from './Chat.tsx'
 import { Credits, GenieMark, Heat, Mark } from './food.tsx'
 import { Connect } from './Connect.tsx'
 import { Friend } from './Friend.tsx'
+import { Partner } from './Partner.tsx'
 import { Home } from './Home.tsx'
 import { stepName, Ticket } from './Ticket.tsx'
 import type { Said, Talk } from './Voice.tsx'
@@ -212,4 +213,4 @@ function MenuList({ id, add, close }: { id: string; add: (d: Dish) => void; clos
 }
 
 const friendOf = new URLSearchParams(location.search).get('group')
-createRoot(document.getElementById('root')!).render(friendOf ? <Friend code={friendOf} /> : <App />)
+createRoot(document.getElementById('root')!).render(new URLSearchParams(location.search).has('partner') ? <Partner /> : friendOf ? <Friend code={friendOf} /> : <App />)

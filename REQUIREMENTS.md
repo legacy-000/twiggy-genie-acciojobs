@@ -94,9 +94,9 @@ Tags: **[M]** the brief requires it, **[G]** the brief calls it good to have, **
 **Targets:** at least 90% task success, 0 violations, at most 6 tool calls per order on average.
 
 ## Not included
-- **Admin panel:** restaurants, dishes and offers are loaded by a script.
-- **Restaurant and rider panels:** the simulator moves orders along, so nobody has to accept or deliver them.
-- Real payments, phone calls, group orders, native apps.
+- **Editing the catalogue:** restaurants, dishes and offers are loaded by a script. The admin panel only shows totals.
+- **Accepting and delivering by hand:** the restaurant and rider panels show orders, but the simulator moves them along.
+- Real payments, phone calls, native apps.
 - Table booking.
 
 ## Stack

@@ -38,6 +38,9 @@ erDiagram
   orders ||--o| feedback : gets
   orders ||--o{ complaints : "has problems"
   users ||--o| chats : "talks in"
+  restaurants ||--o{ staff : employs
+  orders ||--o| order_riders : "is carried by"
+  staff ||--o{ order_riders : delivers
   users ||--o{ groups : hosts
   groups ||--o{ group_members : "is joined by"
   group_members ||--o{ group_items : adds
@@ -82,6 +85,8 @@ Other assistants hold their own id, so for them the second lock depends on the a
 **Group orders fill the host's cart, and nothing else changes.** Friends open an unguessable link, say what they cannot eat, and add dishes. The host still previews and says yes, so every limit applies to the whole order, and a dish added after the preview voids it. A dish must suit both the friend and the host, because food on one table gets shared. A friend is told that a dish does not suit everyone, never whose allergy it is.
 
 **Assistants can connect by login.** The MCP SDK handles the OAuth protocol, with PKCE. We store the request, ask the user on our own page, and issue the same kind of token as before, so nothing behind `/mcp` had to change. An assistant can call itself anything, so the page also shows the address that access is sent to.
+
+**Staff are not users.** Restaurant managers, riders and the admin have their own table, tokens and cookie, so a staff login can never act as a customer, or the other way round. Every query is limited to the staff member's own restaurant. Anyone can claim a free restaurant in this demo, so panels show a first name and the dishes, never an email, address or allergy. The admin sees only totals and cannot be registered.
 
 ## Trade-offs
 

@@ -18,7 +18,7 @@ export type Status = (typeof STATUSES)[number]
 export const ISSUES = ['late', 'missing_item', 'wrong_item', 'cold', 'allergy_concern', 'other'] as const
 
 interface Line { dish: Dish; quantity: number }
-interface OrderRow {
+export interface OrderRow {
   id: string; restaurant_id: string; subtotal: number; discount: number; total: number; address: string; eta_minutes: number
   lat: number | null; lng: number | null
   placed_at: Date; accepted_at: Date; preparing_at: Date; out_at: Date; delivered_at: Date; cancelled_at: Date | null
@@ -30,7 +30,7 @@ export class Commerce {
     readonly catalog: Catalog,
     /** How much faster than real life orders move. */
     private readonly simSpeed = 10,
-    private readonly now: () => Date = () => new Date(),
+    readonly now: () => Date = () => new Date(),
   ) {}
 
   search(user: User, filters: SearchFilters) {
@@ -156,6 +156,12 @@ export class Commerce {
       await this.voidConfirmations(sql, u.id)
       return { status: 'placed' as const, order: await this.orderView(sql, u.id, id), message: `Order ${id} is placed.` }
     })
+  }
+
+  /** Where a stored order is right now. */
+  progress(o: OrderRow) {
+    const status = statusAt(o, this.now()), done = status === 'DELIVERED' || status === 'CANCELLED'
+    return { status, minutes_left: done ? 0 : Math.max(1, Math.ceil(((o.delivered_at.getTime() - this.now().getTime()) * this.simSpeed) / 60_000)) }
   }
 
   /** Without an id, the most recent order. */
@@ -307,8 +313,7 @@ export class Commerce {
       `SELECT * FROM orders WHERE user_id=$1 ${orderId ? 'AND id=$2' : ''} ORDER BY placed_at DESC LIMIT 1`, orderId ? [userId, orderId] : [userId])
     if (!o) throw new AppError('order_not_found', orderId ? `You have no order ${orderId}.` : 'You have no orders yet.', 404)
     const { rows: items } = await sql.query<{ dish_id: string; name: string; unit_price: number; quantity: number }>('SELECT dish_id,name,unit_price,quantity FROM order_items WHERE order_id=$1 ORDER BY dish_id', [o.id])
-    const status = statusAt(o, this.now()), done = status === 'DELIVERED' || status === 'CANCELLED'
-    const minutes_left = done ? 0 : Math.max(1, Math.ceil(((o.delivered_at.getTime() - this.now().getTime()) * this.simSpeed) / 60_000))
+    const { status, minutes_left } = this.progress(o)
     return {
       order_id: o.id, status, restaurant: { restaurant_id: o.restaurant_id, name: this.restaurant(o.restaurant_id).name },
       items: items.map(i => ({ ...i, line_total: i.unit_price * i.quantity })),

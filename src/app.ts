@@ -13,6 +13,7 @@ import { Genie } from './genie.ts'
 import { Groups } from './group.ts'
 import { createMcpServer } from './mcp.ts'
 import { OAuth } from './oauth.ts'
+import { Partners, RegisterRestaurant, RegisterRider, type Login, type Staff } from './partners.ts'
 
 const COOKIE = 'twiggy_session'
 const WEB = fileURLToPath(new URL('../web/dist', import.meta.url))
@@ -25,7 +26,7 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
   app.use(express.json({ limit: '100kb' }))
 
   const bearer = (req: Request) => /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1]
-  const cookie = (req: Request) => req.headers.cookie?.split(/;\s*/).find(c => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1)
+  const cookie = (req: Request, name = COOKIE) => req.headers.cookie?.split(/;\s*/).find(c => c.startsWith(`${name}=`))?.slice(name.length + 1)
   const setCookie = (req: Request, res: Response, token: string, maxAge: number) =>
     res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'strict', secure: req.secure, maxAge, path: '/' })
   const signedIn = (kinds: TokenKind[]): RequestHandler => async (req, res, next) => {
@@ -126,6 +127,27 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
   app.post('/api/group/:code/items', friends, async (req, res) => {
     res.json(await groups.add(code(req), bearer(req), z.object({ dish_id: z.string().max(20), quantity: z.number().int().min(1).max(5).default(1) }).parse(req.body)))
   })
+
+  // ---- restaurants and riders: their own accounts and cookie, no way into a customer's ----
+  const partners = new Partners(db, commerce), STAFF = 'twiggy_staff', desk = (res: Response) => res.locals.staff as Staff
+  const staff: RequestHandler = async (req, res, next) => {
+    const s = await partners.staffFor(cookie(req, STAFF))
+    if (!s) throw new AppError('unauthorized', 'Log in first.', 401)
+    res.locals.staff = s
+    next()
+  }
+  const inRestaurant: RequestHandler = (_req, res, next) => { if (!res.locals.staff.restaurant_id) throw new AppError('restaurants_only', 'Only the restaurant can do this.', 403); next() }
+  const enter = async (req: Request, res: Response, s: Login) => {
+    res.cookie(STAFF, await partners.issue(s), { httpOnly: true, sameSite: 'strict', secure: req.secure, maxAge: 14 * 86_400_000, path: '/api/partner' }).json({ role: s.role })
+  }
+  const door = limit(20, byIp)
+  app.get('/api/partner/restaurants', limit(120, byIp), async (req, res) => { res.json(await partners.free(z.string().max(60).default('').parse(req.query.q))) })
+  app.post('/api/partner/restaurant', door, async (req, res) => enter(req, res.status(201), await partners.registerRestaurant(RegisterRestaurant.parse(req.body))))
+  app.post('/api/partner/rider', door, async (req, res) => enter(req, res.status(201), await partners.registerRider(RegisterRider.parse(req.body))))
+  app.post('/api/partner/login', door, async (req, res) => { const { email, password } = LogIn.parse(req.body); await enter(req, res, await partners.logIn(email, password)) })
+  app.post('/api/partner/logout', async (req, res) => { await partners.logOut(cookie(req, STAFF)); res.clearCookie(STAFF, { path: '/api/partner' }).status(204).end() })
+  app.get('/api/partner', staff, async (_req, res) => { res.json(res.locals.staff.role === 'admin' ? { admin: await partners.metrics() } : await partners.board(desk(res))) })
+  app.post('/api/partner/orders/:id/rider', staff, inRestaurant, async (req, res) => { await partners.assign(desk(res), id(req), z.object({ rider_id: z.uuid() }).parse(req.body).rider_id); res.status(204).end() })
 
   // ---- Genie: one JSON event per line, as they happen ----
   app.get('/api/chat', session, async (_req, res) => { res.json({ ready: !!genie.model, messages: await genie.history(me(res)) }) })

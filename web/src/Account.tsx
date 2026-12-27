@@ -46,7 +46,7 @@ export function SignIn({ done }: { done: (u: User) => void }) {
       {joining && <Food />}
       {error && <p className="err" role="alert">{error}</p>}
       <button className="btn main" disabled={busy}>{joining ? 'Create account' : 'Log in'}</button>
-      <button className="link" type="button" onClick={() => { setJoining(!joining); setError('') }}>{joining ? 'I already have an account' : 'I’m new here'}</button></form></main>
+      <button className="link" type="button" onClick={() => { setJoining(!joining); setError('') }}>{joining ? 'I already have an account' : 'I’m new here'}</button><p><a href="/?partner">For restaurants and riders</a></p></form></main>
 }
 
 export function Profile({ user, saved, close, logOut }: { user: User; saved: (u: User) => void; close: () => void; logOut: () => void }) {

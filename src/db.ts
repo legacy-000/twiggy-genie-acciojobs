@@ -119,6 +119,14 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS oauth_requests (
     id text PRIMARY KEY, client_id text NOT NULL REFERENCES oauth_clients ON DELETE CASCADE, redirect_uri text NOT NULL, challenge text NOT NULL, state text,
     user_id uuid REFERENCES users ON DELETE CASCADE, code_hash text UNIQUE, expires_at timestamptz NOT NULL)`,
+  // The restaurant's side. Separate from users, so a staff login can never act as a customer
+  `CREATE TABLE IF NOT EXISTS staff (
+    id uuid PRIMARY KEY, email text NOT NULL UNIQUE, password_hash text NOT NULL, name text NOT NULL, role text NOT NULL CHECK (role IN ('manager','rider','admin')),
+    restaurant_id text REFERENCES restaurants, CHECK ((role='admin') = (restaurant_id IS NULL)), invite text UNIQUE, created_at timestamptz NOT NULL DEFAULT now())`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS one_manager ON staff (restaurant_id) WHERE role='manager'`,
+  `CREATE TABLE IF NOT EXISTS staff_tokens (hash text PRIMARY KEY, staff_id uuid NOT NULL REFERENCES staff ON DELETE CASCADE, expires_at timestamptz NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS order_riders (order_id text PRIMARY KEY REFERENCES orders ON DELETE CASCADE, rider_id uuid NOT NULL REFERENCES staff ON DELETE CASCADE)`,
+  `CREATE INDEX IF NOT EXISTS orders_restaurant ON orders (restaurant_id, placed_at DESC)`,
   // Genie's conversation, and the preview waiting for a yes
   `CREATE TABLE IF NOT EXISTS chats (
     user_id uuid PRIMARY KEY REFERENCES users ON DELETE CASCADE, messages jsonb NOT NULL, gate jsonb,
