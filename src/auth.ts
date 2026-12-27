@@ -60,6 +60,8 @@ export async function checkPassword(password: string, stored: string) {
 export const DUMMY = await hashPassword(randomBytes(12).toString('hex'))
 export const sha = (token: string) => createHash('sha256').update(token).digest('hex')
 
+class Taken extends Error {}
+
 export class Auth {
   constructor(private readonly db: Db) {}
 
@@ -79,18 +81,29 @@ export class Auth {
     return user
   }
 
-  /** Finds or creates the account behind a verified Google login. Without a profile a new person gets undefined: diet and address are needed first. */
-  async google(g: GoogleUser, profile?: z.output<typeof GoogleProfile>): Promise<User | undefined> {
+  /**
+   * Finds or creates the account behind a verified Google login. Without a profile a new person gets no user back: diet and address are needed first.
+   * Emails are not verified at sign-up, so an account with a password may have been opened by someone else in this person's name. The two are never joined.
+   * The real owner can start afresh instead: the old account loses the email, its password and its logins, and neither person sees the other's orders.
+   */
+  async google(g: GoogleUser, profile?: z.output<typeof GoogleProfile>, replace = false): Promise<{ user?: User; replaces?: boolean }> {
     const find = async () => (await this.db.query<User>(`SELECT ${USER_COLUMNS} FROM users WHERE google_sub=$1`, [g.sub])).rows[0]
     const known = await find()
-    if (known) return known
-    // Emails are not verified at sign-up, so joining the two could hand this person an account that someone else opened in their name
-    const { rows } = await this.db.query('SELECT 1 FROM users WHERE email=$1', [g.email])
-    if (rows.length) throw new AppError('email_taken', 'This email already has a Twiggy password. Log in with that instead.', 409)
-    if (!profile) return
-    const user = await this.insert({ ...profile, name: profile.name || g.name, ...point(profile.city, profile.lat, profile.lng), offers: true }, g.email, null, g.sub) ?? await find()
+    if (known) return { user: known }
+    const { rows: [old] } = await this.db.query<{ id: string; password: boolean }>('SELECT id, password_hash IS NOT NULL AS password FROM users WHERE email=$1', [g.email])
+    if (old && !(old.password && g.owns)) throw new AppError('email_taken', 'This email already has a Twiggy account. Log in with its password instead.', 409)
+    if (!profile || (old && !replace)) return { replaces: !!old }
+    const user = await this.db.tx(async sql => {
+      if (old) {
+        await sql.query('UPDATE users SET email=NULL,password_hash=NULL WHERE id=$1', [old.id])
+        for (const table of ['tokens', 'oauth_requests', 'places', 'chats', 'cart_items']) await sql.query(`DELETE FROM ${table} WHERE user_id=$1`, [old.id])
+      }
+      const made = await this.insert({ ...profile, name: profile.name || g.name, ...point(profile.city, profile.lat, profile.lng), offers: true }, g.email, null, g.sub, sql)
+      if (!made) throw new Taken() // undoes the change to the old account too
+      return made
+    }).catch(e => { if (!(e instanceof Taken)) throw e }) ?? await find()
     if (!user) throw new AppError('email_taken', 'This email is already registered. Log in instead.', 409)
-    return user
+    return { user }
   }
 
   /** A throwaway account for automated tests. It pays list prices, so totals can be checked against the dataset. */
@@ -108,8 +121,8 @@ export class Auth {
     }
   }
 
-  private async insert(p: { name: string; diet: string; allergens: string[]; city: string; address: string; lat: number; lng: number; budget: number | null; offers: boolean }, email: string | null = null, password: string | null = null, sub: string | null = null) {
-    const { rows } = await this.db.query<User>(
+  private async insert(p: { name: string; diet: string; allergens: string[]; city: string; address: string; lat: number; lng: number; budget: number | null; offers: boolean }, email: string | null = null, password: string | null = null, sub: string | null = null, sql: Pick<Db, 'query'> = this.db) {
+    const { rows } = await sql.query<User>(
       `INSERT INTO users (id,email,password_hash,name,diet,allergens,city,address,lat,lng,budget,offers_enabled,google_sub)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT DO NOTHING RETURNING ${USER_COLUMNS}`,
       [randomUUID(), email, password, p.name, p.diet, p.allergens, p.city, p.address, p.lat, p.lng, p.budget, p.offers, sub])

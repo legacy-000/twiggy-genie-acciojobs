@@ -29,24 +29,24 @@ const read = (form: HTMLFormElement) => {
 }
 
 export function SignIn({ done }: { done: (u: User) => void }) {
-  const [google, setGoogle] = useState<{ credential: string; email: string; name: string }>(), [joining, setJoining] = useState(false), [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const [google, setGoogle] = useState<{ credential: string; email: string; name: string; replaces?: boolean }>(), [joining, setJoining] = useState(false), [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const submit = async (form: HTMLFormElement) => {
     const f = new FormData(form), login = { email: f.get('email'), password: f.get('password') }
     setBusy(true); setError('')
-    try { if (google) return done((await api<{ user: User }>('POST', '/api/auth/google', { credential: google.credential, profile: { name: f.get('name'), ...read(form) } })).user); done((await api<{ user: User }>('POST', joining ? '/api/auth/signup' : '/api/auth/login', joining ? { ...login, name: f.get('name'), ...read(form) } : login)).user) }
+    try { if (google) return done((await api<{ user: User }>('POST', '/api/auth/google', { credential: google.credential, replace: google.replaces, profile: { name: f.get('name'), ...read(form) } })).user); done((await api<{ user: User }>('POST', joining ? '/api/auth/signup' : '/api/auth/login', joining ? { ...login, name: f.get('name'), ...read(form) } : login)).user) }
     catch (e) { setError(say(e)); setBusy(false) }
   }
   const withGoogle = async (credential: string) => {
     setError('')
     try {
-      const r = await api<{ user?: User; email: string; name: string }>('POST', '/api/auth/google', { credential })
-      if (r.user) done(r.user); else { setGoogle({ credential, email: r.email, name: r.name }); setJoining(true) }
+      const r = await api<{ user?: User; email: string; name: string; replaces?: boolean }>('POST', '/api/auth/google', { credential })
+      if (r.user) done(r.user); else { setGoogle({ credential, email: r.email, name: r.name, replaces: r.replaces }); setJoining(true) }
     } catch (e) { setError(say(e)) }
   }
   return <main className="gate"><div className="shot"><Photo art="hero" /></div>
     <div className="pitch"><h1>Hungry? Just say so.</h1><p>Genie knows your diet and allergies, finds the dish, and orders only when you say yes.</p></div>
     <form onSubmit={e => { e.preventDefault(); void submit(e.currentTarget) }}><h2>{joining ? 'Create your account' : 'Log in to Twiggy'}</h2>
-      {google ? <p>Signing up as {google.email} with Google.</p> : <GoogleButton done={c => void withGoogle(c)} />}
+      {google ? <><p>Signing up as {google.email} with Google.</p>{google.replaces && <p className="warn">This email already has a Twiggy account with a password. If you know the password, choose “I already have an account” to keep your orders. If not, carry on: you get a new account, and the old password stops working.</p>}</> : <GoogleButton done={c => void withGoogle(c)} />}
       {joining && <label className="field">Your name<input name="name" maxLength={80} autoComplete="name" defaultValue={google?.name} /></label>}
       {!google && <>
       <label className="field">Email<input name="email" type="email" required autoComplete="email" /></label>

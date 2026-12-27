@@ -533,5 +533,5 @@ dialog header .btn{flex:none}
 .pin circle{fill:#fff;stroke:none}
 .zoom{position:absolute;right:10px;top:10px;display:grid;gap:6px}
 .zoom button{width:44px;height:44px;border:0;border-radius:8px;background:#17120ae6;color:#fbf4e6;font-size:25px;line-height:1}
-.pinmap a{position:absolute;right:0;top:260px;padding:1px 6px;background:#ffffffd9;color:#222;font-size:13px;line-height:18px}
+.where .pinmap a{position:absolute;right:0;top:260px;padding:1px 6px;background:#ffffffd9;color:#222;font-size:13px;line-height:18px}
 .gate .pinmap .btn.main,.pinmap .btn.main{width:100%;margin-top:10px}

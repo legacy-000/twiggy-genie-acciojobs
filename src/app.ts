@@ -73,9 +73,9 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
   }
   app.get('/api/config', (_req, res) => { res.json({ google_client_id: google?.clientId ?? null }) })
   app.post('/api/auth/google', limit(20, byIp), async (req, res) => {
-    const g = await googleUser(req), user = await auth.google(g, GoogleProfile.optional().parse(req.body.profile))
+    const g = await googleUser(req), { user, replaces } = await auth.google(g, GoogleProfile.optional().parse(req.body.profile), req.body.replace === true)
     if (user) await startSession(req, res, user)
-    else res.json({ needs_profile: true, email: g.email, name: g.name })
+    else res.json({ needs_profile: true, email: g.email, name: g.name, replaces })
   })
   app.post('/api/auth/logout', session, async (req, res) => {
     await auth.revoke((bearer(req) ?? cookie(req))!)

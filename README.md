@@ -45,7 +45,7 @@ For the MCP server, see [Get a test token](#get-a-test-token).
 | Ours: customers rate each dish, and can share their review | Done | `src/reviews.ts` |
 | Ours: expected arrival time that turns late when a real rider is | Done. Uses past rides once a restaurant has three, the distance before that | `src/deliveries.ts` |
 | Ours: voice speed and voice choice | Done | `web/src/Voice.tsx` |
-| Ours: Google login | Built and tested with our own signed tokens. Shows once `GOOGLE_CLIENT_ID` is set; not yet tried with Google itself | `src/google.ts` |
+| Ours: Google login | Built and tested with our own signed tokens. Emails are not verified at sign-up, so a Google login is never joined to an account with a password; the mailbox's real owner can replace that account instead. Shows once `GOOGLE_CLIENT_ID` is set; not yet tried with Google itself | `src/google.ts` |
 | Ours: assistants connect by login (OAuth), as well as by token | Done, tested with the official MCP client, not yet with Claude or Cursor | `src/oauth.ts` |
 | Ours: ask where the rider is, with a map | Done, with a simulated rider | `src/commerce.ts`, `web/src/RiderMap.tsx` |
 | Ours: complaints with a number to ask about later | Done; recorded only, there is no support team or refund | `src/commerce.ts` |
