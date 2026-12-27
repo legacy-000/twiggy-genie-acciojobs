@@ -38,16 +38,19 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
     if (!chatShown.current) setUnread(true)
   }, [])
   // While friends are adding dishes, look for news every few seconds
-  const [group, setGroup] = useState<Group>(), added = useRef(0)
+  const [group, setGroup] = useState<Group>(), added = useRef(0), count = useRef(0)
   useEffect(() => { api<{ group: Group | null }>('GET', '/api/group').then(r => { added.current = r.group?.added.at(-1)?.id ?? 0; setGroup(r.group ?? undefined) }).catch(() => {}) }, [])
   useEffect(() => {
     if (!group?.code) return
     const t = setInterval(() => api<{ group: Group | null }>('GET', '/api/group').then(async ({ group: g }) => {
       const fresh = g?.added.filter(a => a.id > added.current) ?? []
-      if (fresh.length) {
-        added.current = fresh.at(-1)!.id
+      const fewer = (g?.added.length ?? 0) < count.current // a friend took something back
+      count.current = g?.added.length ?? 0
+      if (g && (fresh.length || fewer)) {
+        added.current = fresh.at(-1)?.id ?? added.current
         setCart(await api<Cart>('GET', '/api/cart')); setPreview(undefined)
         for (const a of fresh) note(`${a.by} added ${a.quantity} × ${plain(a.dish)}.`)
+        if (fewer && !fresh.length) note('A friend took a dish back. Check your ticket.')
       }
       setGroup(g ?? undefined)
     }).catch(() => {}), 4000)
@@ -153,7 +156,7 @@ function Shop({ user, setUser }: { user: User; setUser: (u: User | null) => void
           if (e.name === 'add_to_cart') { result.preview = undefined; setCart(d); setPreview(undefined); setOrder(undefined); showTicket() }
           if (e.name === 'preview_order') { result.preview = d; setCart(d); setPreview(d); setOrder(undefined); showTicket() }
           if (e.name === 'place_order') { if (d.order) { result.placed = true; placed(d.order); showTicket() } else setPreview(p => p && { ...p, confirmation_id: undefined, second: d.reasons }) }
-          if (e.name === 'track_order' || e.name === 'cancel_order') { setOrder(p => (p?.order_id === d.order_id ? { ...d, delivery: p!.delivery } : d)); setPreview(undefined) }
+          if (e.name === 'track_order' || e.name === 'cancel_order') { setOrder(p => (p?.order_id === d.order_id ? { ...d, delivery: p!.delivery, arrival: p!.arrival } : d)); setPreview(undefined) }
         }
       })
     } catch (e) { result.failed = true; result.text = say(e); onText?.(`${text ? ' ' : ''}${say(e)}`); note(say(e), true) }
@@ -201,14 +204,17 @@ function Dialog({ children, close }: { children: ReactNode; close: () => void })
   return <dialog ref={ref} onClose={close} onClick={e => { if (e.target === ref.current) close() }}>{children}</dialog>
 }
 
+interface Opinions { average: number | null; count: number; dishes: { dish_id: string; average: number; count: number }[]; reviews: { name: string; rating: number; comment: string; reply: string | null; created_at: string }[] }
 function MenuList({ id, add, close }: { id: string; add: (d: Dish) => void; close: () => void }) {
-  const [menu, setMenu] = useState<Menu>(), [error, setError] = useState('')
+  const [menu, setMenu] = useState<Menu>(), [error, setError] = useState(''), [said, setSaid] = useState<Opinions>()
+  useEffect(() => { api<Opinions>('GET', `/api/restaurants/${id}/reviews`).then(setSaid, () => {}) }, [id])
   useEffect(() => { api<Menu>('GET', `/api/restaurants/${id}/menu`).then(setMenu, e => setError(say(e))) }, [id])
   if (!menu) return <><h2>{error ? 'The menu didn’t load' : 'Opening the menu'}</h2>{error && <p className="err">{error}</p>}<button className="btn" onClick={close}>Close</button></>
   const { restaurant: r, dishes, not_suitable_for_you: no } = menu
   return <><header><div><h2>{r.name}</h2><p className="usage">{r.cuisine}, rated {r.rating}{r.offer ? `. ${r.offer}` : ''}</p></div><button className="btn" onClick={close}>Close</button></header>
-    <ul className="menu">{[...dishes].sort((a, b) => b.rating - a.rating).map(d => <li key={d.dish_id}><div><b><Mark kind={d.veg_type} />{d.name}</b><small><span>{d.rating} rated</span><span>{d.eta_minutes} min</span><Heat n={d.spice_level} /></small></div>
+    <ul className="menu">{[...dishes].sort((a, b) => b.rating - a.rating).map(d => <li key={d.dish_id}><div><b><Mark kind={d.veg_type} />{d.name}</b><small><span>{d.rating} rated</span><span>{d.eta_minutes} min</span>{said?.dishes.filter(x => x.dish_id === d.dish_id).map(x => <span key="c">{x.average} from {x.count} customer{x.count === 1 ? '' : 's'}</span>)}<Heat n={d.spice_level} /></small></div>
       <strong>{rs(d.price)}</strong><button className="btn main" aria-label={`Add ${d.name}, ${rs(d.price)}`} onClick={() => add(d)}>Add</button></li>)}</ul>
+    {!!said?.reviews.length && <details className="trace" style={{ marginTop: 18 }}><summary>What customers say</summary><ul className="menu">{said.reviews.map((r, i) => <li key={i}><div><b>{r.rating} of 5 from {r.name}</b>{r.comment && <p>{r.comment}</p>}{r.reply && <small>The restaurant: {r.reply}</small>}</div></li>)}</ul></details>}
     {!!no.length && <details className="trace" style={{ marginTop: 18 }}><summary>{no.length} dishes left out for you</summary><ul className="menu">{no.map(d => <li key={d.dish_id} className="off"><div><b>{d.name}</b><small>{d.reason}</small></div></li>)}</ul></details>}</>
 }
 

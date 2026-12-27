@@ -36,7 +36,7 @@ export class Commerce {
   ) {}
 
   search(user: User, filters: SearchFilters) {
-    const s = this.catalog.search(filters, user, user)
+    const s = this.catalog.search(filters, user, user, user.offers_enabled)
     return {
       total_found: s.total,
       restaurants: s.results.map(x => ({
@@ -55,7 +55,7 @@ export class Commerce {
   menu(user: User, restaurantId: string) {
     const r = this.restaurant(restaurantId), travel = r.city === user.city ? travelMinutes(r, user) : null
     const dishes = [], unavailable = []
-    for (const d of this.catalog.menus.get(r.id)!) {
+    for (const d of this.catalog.menu(r.id, user.offers_enabled)) {
       const why = problems(d, user)
       if (why.length) unavailable.push({ dish_id: d.id, name: d.name, reason: why.join(', ') })
       else dishes.push(this.dishView(d, travel))
@@ -90,6 +90,16 @@ export class Commerce {
       else await sql.query('INSERT INTO cart_items (user_id,dish_id,quantity,added_at) VALUES ($1,$2,$3,$4) ON CONFLICT (user_id,dish_id) DO UPDATE SET quantity=$3', [u.id, dish.id, quantity, this.now()])
       await this.voidConfirmations(sql, u.id)
       return this.cartView(u, await this.lines(sql, u.id))
+    })
+  }
+
+  /** Takes some of a dish out again, for a friend who changed their mind. The host may have removed it already. */
+  async takeBack(userId: string, find: (sql: Sql) => Promise<{ dish_id: string; quantity: number }>) {
+    await this.db.tx(async sql => {
+      const u = await this.lock(sql, userId), { dish_id, quantity } = await find(sql)
+      const { rows } = await sql.query('UPDATE cart_items SET quantity=quantity-$3 WHERE user_id=$1 AND dish_id=$2 AND quantity>$3 RETURNING dish_id', [u.id, dish_id, quantity])
+      if (!rows.length) await sql.query('DELETE FROM cart_items WHERE user_id=$1 AND dish_id=$2', [u.id, dish_id])
+      await this.voidConfirmations(sql, u.id)
     })
   }
 
@@ -189,12 +199,17 @@ export class Commerce {
     })
   }
 
-  async feedback(user: User, input: { order_id: string; rating: number; issues?: string[]; comment?: string }) {
+  async feedback(user: User, input: { order_id: string; rating: number; issues?: string[]; comment?: string; dishes?: { dish_id: string; stars: number }[]; share?: boolean }) {
     const o = await this.orderView(this.db, user.id, input.order_id)
     if (o.status !== 'DELIVERED') throw new AppError('not_delivered', 'Feedback opens once the order is delivered.', 409)
-    const { rows } = await this.db.query('INSERT INTO feedback (order_id,rating,issues,comment) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING order_id',
-      [input.order_id, input.rating, input.issues ?? [], input.comment ?? ''])
-    if (!rows.length) throw new AppError('feedback_exists', 'Feedback was already given for this order.', 409)
+    const rated = new Map((input.dishes ?? []).map(d => [d.dish_id, d.stars]))
+    for (const id of rated.keys()) if (!o.items.some(i => i.dish_id === id)) throw new AppError('dish_not_found', 'You can only rate dishes from this order.', 404)
+    await this.db.tx(async sql => {
+      const { rows } = await sql.query('INSERT INTO feedback (order_id,rating,issues,comment,shared) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING order_id',
+        [input.order_id, input.rating, input.issues ?? [], input.comment ?? '', input.share ?? false])
+      if (!rows.length) throw new AppError('feedback_exists', 'Feedback was already given for this order.', 409)
+      for (const [id, stars] of rated) await sql.query('INSERT INTO dish_ratings (order_id,dish_id,stars) VALUES ($1,$2,$3)', [input.order_id, id, stars])
+    })
     const allergy = input.issues?.includes('allergy_concern')
     return { order_id: input.order_id, message: allergy ? 'Feedback saved. If anyone feels unwell after eating, call 112 now.' : 'Feedback saved. Thank you.' }
   }
@@ -232,6 +247,7 @@ export class Commerce {
   }
 
   private assertOrderable(dish: Dish, r: Restaurant, u: User) {
+    if (dish.removed || (dish.added && !u.offers_enabled)) throw new AppError('dish_not_found', `${dish.name} is not on the menu any more. Remove it from the cart and offer another dish.`, 404)
     const why = problems(dish, u)
     if (why.length) throw new AppError('not_safe_for_user', `${dish.name} is not suitable for this user: ${why.join(', ')}. Offer a different dish; this cannot be overridden.`)
     if (r.city !== u.city) throw new AppError('out_of_area', `${r.name} is in ${r.city} and cannot deliver to ${u.city}.`)
@@ -242,7 +258,7 @@ export class Commerce {
   private async assertCart(sql: Sql, lines: Line[], u: User) {
     if (!lines.length) throw new AppError('cart_empty', 'The cart is empty. Add a dish first.')
     const { rows } = await sql.query<Dish & { is_open: boolean }>(
-      `SELECT d.id,d.veg_type,d.jain_friendly,d.allergens,d.price,r.is_open FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE d.id = ANY($1)`, [lines.map(l => l.dish.id)])
+      `SELECT d.id,d.veg_type,d.jain_friendly,d.allergens,d.price,d.removed_at IS NOT NULL AS removed,r.is_open FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE d.id = ANY($1)`, [lines.map(l => l.dish.id)])
     for (const l of lines) {
       const fresh = rows.find(r => r.id === l.dish.id)!
       this.assertOrderable({ ...l.dish, ...fresh }, { ...this.restaurant(l.dish.restaurant_id), is_open: fresh.is_open }, u)
@@ -280,7 +296,9 @@ export class Commerce {
 
   private price(u: User, lines: Line[]) {
     const subtotal = lines.reduce((n, l) => n + l.dish.price * l.quantity, 0)
-    const discount = u.offers_enabled && lines.length ? offerDiscount(this.catalog.offers.get(lines[0]!.dish.restaurant_id), subtotal) : 0
+    const offer = u.offers_enabled && lines.length ? this.catalog.offers.get(lines[0]!.dish.restaurant_id) : undefined
+    const covered = offer?.dish_ids ? lines.filter(l => offer.dish_ids!.includes(l.dish.id)).reduce((n, l) => n + l.dish.price * l.quantity, 0) : subtotal
+    const discount = covered ? offerDiscount(offer, covered) : 0
     return { subtotal, discount, total: subtotal - discount }
   }
 
@@ -290,7 +308,7 @@ export class Commerce {
     return {
       restaurant_id: r.id, name: r.name, city: r.city, cuisine: r.cuisine, rating: r.rating, price_band: r.price_band, is_open: r.is_open, open_hours: r.open_hours,
       travel_minutes: far ? null : travelMinutes(r, u),
-      offer: offer ? `${offer.percent}% off from ₹${offer.min_subtotal}, up to ₹${offer.max_discount}` : null,
+      offer: offer ? `${offer.percent}% off${offer.dish_ids ? ' selected dishes' : ''} from ₹${offer.min_subtotal}, up to ₹${offer.max_discount}` : null,
     }
   }
 

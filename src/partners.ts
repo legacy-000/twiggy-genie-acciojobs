@@ -126,6 +126,12 @@ export class Partners {
   /** For reviewers: a manager and a rider at the restaurant used in the README. */
   async seedDemo() {
     const at = 'R085', password = DEMO.password
+    // Its login is public, so what visitors did to the menu is undone at every start
+    await this.db.query('UPDATE dishes SET removed_at=now() WHERE restaurant_id=$1 AND added AND removed_at IS NULL', [at])
+    for (const d of this.commerce.catalog.menus.get(at)!) if (d.added) d.removed = true
+    const offer = { restaurant_id: at, percent: 20, min_subtotal: 500, max_discount: 120, dish_ids: null }
+    await this.db.query('INSERT INTO offers (restaurant_id,percent,min_subtotal,max_discount) VALUES ($1,$2,$3,$4) ON CONFLICT (restaurant_id) DO UPDATE SET percent=$2,min_subtotal=$3,max_discount=$4,dish_ids=NULL', [at, offer.percent, offer.min_subtotal, offer.max_discount])
+    this.commerce.catalog.offers.set(at, offer)
     await this.insert({ name: 'Meera Demo', email: 'restaurant@demo.test', password }, 'manager', at).catch(ignoreTaken)
     await this.insert({ name: 'Kiran Demo', email: 'rider@demo.test', password }, 'rider', at).catch(ignoreTaken)
   }

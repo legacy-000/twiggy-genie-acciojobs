@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Preview } from './api.ts'
-import { hear, Speaker, type Tongue } from './speech.ts'
+import { hear, Speaker, voiceSettings, voicesFor, type Tongue } from './speech.ts'
 import { beforeYes, withFacts } from './spoken.ts'
 
 export interface Said { text: string; failed: boolean; placed: boolean; preview?: Preview }
@@ -72,6 +72,23 @@ export function Voice({ talk, waiting, allergies, close }: { talk: Talk; waiting
       {stage === 'speaking' && <button className="btn main" onClick={() => void converse(tongue)}>Speak now</button>}
       {stage === 'idle' && <button className="btn main" onClick={() => void converse(tongue)}>Speak again</button>}
       <button className="btn" ref={leave} onClick={close}>Use keyboard</button></div>
+    <Sound key={tongue} hindi={tongue === 'hi-IN'} test={() => { quiet(); setStage('idle'); mouth.current = new Speaker(tongue, () => {}); void mouth.current.end(tongue === 'hi-IN' ? 'Namaste, main Genie hoon.' : 'Hi, I’m Genie. What would you like to eat?') }} pause={() => { quiet(); setStage('idle') }} busy={stage === 'thinking'} />
     <p className="fine">Your browser turns speech into text and may send the sound to its maker to do so.</p>
   </section>
+}
+
+/** Speed and voice. Opening it stops the microphone, so the settings are not taken for an order. */
+function Sound({ hindi, test, pause, busy }: { hindi: boolean; test: () => void; pause: () => void; busy: boolean }) {
+  const [now, setNow] = useState(voiceSettings.read), [voices, setVoices] = useState(() => voicesFor(hindi)), key = hindi ? 'hi' : 'en'
+  useEffect(() => {
+    const load = () => setVoices(voicesFor(hindi))
+    window.speechSynthesis?.addEventListener?.('voiceschanged', load) // some browsers list their voices only later
+    return () => window.speechSynthesis?.removeEventListener?.('voiceschanged', load)
+  }, [hindi])
+  const change = (c: object) => { voiceSettings.save(c); setNow(voiceSettings.read()) }
+  if (busy) return null
+  return <details className="sound" onToggle={e => { if (e.currentTarget.open) pause() }}><summary>Voice settings</summary>
+    <label className="field">Speed<select value={now.rate} onChange={e => change({ rate: Number(e.target.value) })}><option value={.85}>Slow</option><option value={1.05}>Normal</option><option value={1.3}>Fast</option></select></label>
+    <label className="field">Voice<select value={now[key]} onChange={e => change({ [key]: e.target.value })}><option value="">Automatic</option>{voices.map(v => <option key={v.voiceURI} value={v.name}>{v.name}</option>)}</select></label>
+    <button className="btn" onClick={test}>Try it</button></details>
 }

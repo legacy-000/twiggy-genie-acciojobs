@@ -29,6 +29,11 @@ export function Friend({ code }: { code: string }) {
     setMenu(m => m && { ...m, added: r.added }); setNote(`Added ${plain(d.name)} to ${menu!.host}’s order.`)
   })
 
+  const remove = (a: Added) => attempt(async () => {
+    const r = await api<{ added: Added[] }>('DELETE', `${url}/items/${a.id}`, undefined, token)
+    setMenu(m => m && { ...m, added: r.added }); setNote(`Removed ${plain(a.dish)}.`)
+  })
+
   if (!menu) return <main className="gate"><div className="shot"><Photo art="hero" /></div>
     <div className="pitch"><h1>{about ? `${about.host} is ordering.` : 'Group order'}</h1><p>{about ? `Pick what you want from ${about.restaurant}. ${about.host} places one order for everyone.` : ''}</p></div>
     {about && !token ? <form onSubmit={e => { e.preventDefault(); void join(e.currentTarget) }}><h2>Join the order</h2>
@@ -37,10 +42,10 @@ export function Friend({ code }: { code: string }) {
       : <form><h2>{error || 'Opening the menu'}</h2></form>}</main>
   return <main className="friend"><h1>{menu.restaurant}</h1><p>Hi {menu.me}. What you add goes on {menu.host}’s order, and only {menu.host} can place it.</p>
     {error && <p className="err" role="alert">{error}</p>}<p role="status">{note}</p>
-    {!!menu.added.length && <><h2>Added by friends</h2><AddedList added={menu.added} /></>}
+    {!!menu.added.length && <><h2>Added by friends</h2><AddedList added={menu.added} remove={busy ? undefined : a => void remove(a)} /></>}
     <h2>Menu for you</h2>{!!menu.left_out && <p>{menu.left_out} dishes are left out because they do not suit everyone at the table.</p>}
     <ul className="menu">{[...menu.dishes].sort((a, b) => b.rating - a.rating).map(d => <li key={d.dish_id}><div><b><Mark kind={d.veg_type} />{d.name}</b><small><span>{d.rating} rated</span><Heat n={d.spice_level} /></small></div>
       <strong>{rs(d.price)}</strong><button className="btn main" disabled={busy} aria-label={`Add ${d.name}, ${rs(d.price)}`} onClick={() => void add(d)}>Add</button></li>)}</ul></main>
 }
 
-export const AddedList = ({ added }: { added: Added[] }) => <ul className="added">{added.map(a => <li key={a.id}><b>{a.by}</b> {a.quantity} × {plain(a.dish)}</li>)}</ul>
+export const AddedList = ({ added, remove }: { added: Added[]; remove?: (a: Added) => void }) => <ul className="added">{added.map(a => <li key={a.id}><b>{a.by}</b> {a.quantity} × {plain(a.dish)}{a.gone && ', taken off by the host'} {remove && a.mine && <button className="link" onClick={() => remove(a)}>Remove</button>}</li>)}</ul>

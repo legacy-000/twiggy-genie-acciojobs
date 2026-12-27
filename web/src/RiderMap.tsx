@@ -9,7 +9,7 @@ const at = (p: { lat: number; lng: number }, zoom: number) => {
 const pc = (n: number, of: number) => `${(n / of) * 100}%`
 
 /** A still OpenStreetMap picture of the trip, with the simulated rider moving over it. No map library: it needs a handful of tiles. */
-export function RiderMap({ rider }: { rider: Rider }) {
+export function RiderMap({ rider, name }: { rider: Rider; name?: string }) {
   let zoom = 16, a = at(rider.from, zoom), b = at(rider.to, zoom)
   while (zoom > 9 && (Math.abs(a.x - b.x) > W - 90 || Math.abs(a.y - b.y) > H - 90)) { zoom--; a = at(rider.from, zoom); b = at(rider.to, zoom) }
   const left = (a.x + b.x - W) / 2, top = (a.y + b.y - H) / 2, now = at(rider, zoom), tiles = []
@@ -24,6 +24,6 @@ export function RiderMap({ rider }: { rider: Rider }) {
       <i style={{ left: pc(now.x - left, W), top: pc(now.y - top, H) }}><svg viewBox="0 0 24 24"><circle cx="6" cy="17" r="3" /><circle cx="18" cy="17" r="3" /><path d="M6 17h6l3-7h-3M15 10l3 7M5 11h5" /></svg></i>
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
     </div>
-    <figcaption><b>About {rider.distance_km} km away, {rider.minutes_away} min</b> Simulated rider: this is a demo, so the line is straight and nobody is really riding.</figcaption>
+    <figcaption><b>About {rider.distance_km} km away, {rider.minutes_away} min</b> {name ? `${name} has your food. The spot on the map is an estimate, not their real position.` : 'Simulated rider: this is a demo, so the line is straight and nobody is really riding.'}</figcaption>
   </figure>
 }

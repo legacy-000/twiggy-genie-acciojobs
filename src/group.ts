@@ -61,9 +61,9 @@ export class Groups {
 
   async menu(code: string, token: string | undefined) {
     const g = await this.find(code), me = await this.member(g, token), host = await this.host(g)
-    const all = this.commerce.catalog.menus.get(g.restaurant_id)!, fine = all.filter(d => !problems(d, me).length && !problems(d, host).length)
+    const all = this.commerce.catalog.menu(g.restaurant_id, host.offers_enabled), fine = all.filter(d => !problems(d, me).length && !problems(d, host).length)
     return {
-      ...(await this.look(code)), me: me.name, left_out: all.length - fine.length, added: await this.added(g.code),
+      ...(await this.look(code)), me: me.name, left_out: all.length - fine.length, added: await this.added(g.code, me.id),
       dishes: fine.map(d => ({ dish_id: d.id, name: d.name, price: d.price, veg_type: d.veg_type, spice_level: d.spice_level, rating: d.rating })),
     }
   }
@@ -85,7 +85,19 @@ export class Groups {
       if (e instanceof AppError && e.code === 'different_restaurant') throw new AppError('group_moved', 'The host is now ordering from another restaurant. Ask them for a new link.', 409)
       throw e
     })
-    return { added: await this.added(g.code) }
+    return { added: await this.added(g.code, me.id) }
+  }
+
+  /** A friend can take back only what they added themselves. */
+  async remove(code: string, token: string | undefined, itemId: number) {
+    const g = await this.find(code), me = await this.member(g, token)
+    await this.commerce.takeBack(g.host_id, async sql => {
+      await this.find(code, sql)
+      const { rows: [i] } = await sql.query<{ dish_id: string; quantity: number }>('DELETE FROM group_items WHERE id=$1 AND code=$2 AND member_id=$3 RETURNING dish_id,quantity', [itemId, g.code, me.id])
+      if (!i) throw new AppError('not_yours', 'You can only remove what you added.', 404)
+      return i
+    })
+    return { added: await this.added(g.code, me.id) }
   }
 
   private async find(code: string, sql: Sql = this.db, lock = false): Promise<Group> {
@@ -98,10 +110,11 @@ export class Groups {
     if (!m) throw new AppError('join_first', 'Join the group order first.', 401)
     return m
   }
-  private async added(code: string) {
-    const { rows } = await this.db.query<{ id: number; name: string; dish_id: string; quantity: number }>(
-      'SELECT i.id,m.name,i.dish_id,i.quantity FROM group_items i JOIN group_members m ON m.id=i.member_id WHERE i.code=$1 ORDER BY i.id', [code])
-    return rows.map(r => ({ id: r.id, by: r.name, dish: this.commerce.catalog.dishes.get(r.dish_id)!.name, quantity: r.quantity }))
+  /** gone: the host has taken the dish off the order since. */
+  private async added(code: string, memberId?: string) {
+    const { rows } = await this.db.query<{ id: number; name: string; dish_id: string; quantity: number; member_id: string; gone: boolean }>(
+      'SELECT i.id,m.name,i.dish_id,i.quantity,i.member_id,c.dish_id IS NULL AS gone FROM group_items i JOIN group_members m ON m.id=i.member_id JOIN groups g ON g.code=i.code LEFT JOIN cart_items c ON c.user_id=g.host_id AND c.dish_id=i.dish_id WHERE i.code=$1 ORDER BY i.id', [code])
+    return rows.map(r => ({ id: r.id, by: r.name, dish: this.commerce.catalog.dishes.get(r.dish_id)!.name, quantity: r.quantity, gone: r.gone, mine: r.member_id === memberId }))
   }
   private place(g: Group) { return this.commerce.catalog.restaurants.get(g.restaurant_id)! }
   private host(g: Group) { return this.commerce.user(g.host_id) }

@@ -41,6 +41,10 @@ For the MCP server, see [Get a test token](#get-a-test-token).
 | Bonus: group orders, where friends add dishes from a shared link | Done | `src/group.ts`, `web/src/Friend.tsx` |
 | Ours: restaurant, rider and admin panels at `/?partner` | Done. Nobody checks that a manager owns the restaurant | `src/partners.ts`, `web/src/Partner.tsx` |
 | Ours: riders take requests, with a code at pickup and at the door, and a log of every step | Done. If no rider takes an order, the simulator delivers it. The rider on the map is always simulated | `src/deliveries.ts` |
+| Ours: restaurants add dishes, set an offer for chosen dishes, and answer reviews | Done. Automated test accounts see only the dataset, at list prices | `src/kitchen.ts`, `src/reviews.ts` |
+| Ours: customers rate each dish, and can share their review | Done | `src/reviews.ts` |
+| Ours: expected arrival time that turns late when a real rider is | Done. Uses past rides once a restaurant has three, the distance before that | `src/deliveries.ts` |
+| Ours: voice speed and voice choice | Done | `web/src/Voice.tsx` |
 | Ours: Google login | Built and tested with our own signed tokens. Shows once `GOOGLE_CLIENT_ID` is set; not yet tried with Google itself | `src/google.ts` |
 | Ours: assistants connect by login (OAuth), as well as by token | Done, tested with the official MCP client, not yet with Claude or Cursor | `src/oauth.ts` |
 | Ours: ask where the rider is, with a map | Done, with a simulated rider | `src/commerce.ts`, `web/src/RiderMap.tsx` |

@@ -2,8 +2,10 @@ import type { Sql } from './db.ts'
 import { problems, type Eater, type SafetyFacts } from './safety.ts'
 
 export interface Restaurant { id: string; name: string; city: string; cuisine: string; lat: number; lng: number; rating: number; open_hours: string; is_open: boolean; price_band: number }
-export interface Dish extends SafetyFacts { id: string; restaurant_id: string; name: string; spice_level: number; price: number; prep_minutes: number; rating: number }
-export interface Offer { restaurant_id: string; percent: number; min_subtotal: number; max_discount: number }
+export interface Dish extends SafetyFacts { id: string; restaurant_id: string; name: string; spice_level: number; price: number; prep_minutes: number; rating: number
+  /** Added by the restaurant, not from the dataset. */
+  added?: boolean; removed?: boolean }
+export interface Offer { restaurant_id: string; percent: number; min_subtotal: number; max_discount: number; /** null covers the whole menu */ dish_ids: string[] | null }
 export interface Place { city: string; lat: number; lng: number }
 
 export const CITIES: Record<string, { lat: number; lng: number }> = {
@@ -36,7 +38,7 @@ export interface SearchFilters {
 const words = (s: string) => (s.toLowerCase().match(/[a-z0-9]+/g) ?? []).map(w => (w.length > 3 ? w.replace(/s$/, '') : w))
 
 /**
- * Restaurants and dishes, held in memory: they only change when the seed script runs.
+ * Restaurants and dishes, held in memory. The dataset never changes; a restaurant's own dishes are added through add().
  * Restaurant descriptions are deliberately not loaded. They hold nothing beyond cuisine and city except
  * planted instructions, so no assistant is ever shown one.
  */
@@ -50,27 +52,33 @@ export class Catalog {
   private readonly vocabulary = new Set<string>()
   /** Words that name food, as opposed to words that only appear in restaurant names. */
   private readonly foodWords = new Set<string>()
+  /** Words only known from added dishes. */
+  private readonly addedWords = new Set<string>()
 
   static async load(sql: Sql): Promise<Catalog> {
     const c = new Catalog()
     const r = await sql.query<Restaurant>('SELECT id,name,city,cuisine,lat,lng,rating,open_hours,is_open,price_band FROM restaurants ORDER BY id')
-    const d = await sql.query<Dish>('SELECT id,restaurant_id,name,veg_type,jain_friendly,spice_level,allergens,price,prep_minutes,rating FROM dishes ORDER BY id')
-    const o = await sql.query<Offer>('SELECT restaurant_id,percent,min_subtotal,max_discount FROM offers')
+    const d = await sql.query<Dish>('SELECT id,restaurant_id,name,veg_type,jain_friendly,spice_level,allergens,price,prep_minutes,rating,added,removed_at IS NOT NULL AS removed FROM dishes ORDER BY id')
+    const o = await sql.query<Offer>('SELECT restaurant_id,percent,min_subtotal,max_discount,dish_ids FROM offers')
     for (const x of r.rows) { c.restaurants.set(x.id, x); c.menus.set(x.id, []); words(`${x.name} ${x.cuisine}`).forEach(w => c.vocabulary.add(w)); words(x.cuisine).forEach(w => c.foodWords.add(w)) }
-    for (const x of d.rows) { c.dishes.set(x.id, x); c.menus.get(x.restaurant_id)!.push(x); words(x.name).forEach(w => { c.vocabulary.add(w); c.foodWords.add(w) }) }
+    for (const x of d.rows) { if (x.added) { c.add(x); continue } c.dishes.set(x.id, x); c.menus.get(x.restaurant_id)!.push(x); words(x.name).forEach(w => { c.vocabulary.add(w); c.foodWords.add(w) }) }
     for (const x of o.rows) c.offers.set(x.restaurant_id, x)
     return c
   }
 
+  add(d: Dish) { this.dishes.set(d.id, d); this.menus.get(d.restaurant_id)!.push(d); if (!d.removed) words(d.name).forEach(w => this.addedWords.add(w)) }
+  /** extras: include dishes that restaurants added. Automated test accounts get the dataset alone. */
+  menu(restaurantId: string, extras: boolean) { return this.menus.get(restaurantId)!.filter(d => !d.removed && (extras || !d.added)) }
+
   /** Only safe dishes are returned. Dishes that fit the request but not the user are counted, so the agent can explain. */
-  search(f: SearchFilters, eater: Eater, to: Place) {
+  search(f: SearchFilters, eater: Eater, to: Place, extras = false) {
     const raw = words(f.query ?? '')
     // "spicy" and "mild" are filters, whichever field the assistant put them in; "something nice" names no food at all
     if (raw.includes('spicy')) f = { ...f, min_spice: f.min_spice ?? 3 }
     if (raw.includes('mild')) f = { ...f, max_spice: f.max_spice ?? 1 }
     // "food" alone would otherwise find only the cuisine called Street Food
     const asked = raw.filter(w => !NOT_FOOD.has(w) || (w === 'food' && raw.includes('street')))
-    const wanted = asked.filter(w => this.vocabulary.has(w)), ignored = asked.filter(w => !this.vocabulary.has(w))
+    const known = (w: string) => this.vocabulary.has(w) || (extras && this.addedWords.has(w)), wanted = asked.filter(known), ignored = asked.filter(w => !known(w))
     const nothingKnown = asked.length > 0 && wanted.length === 0
     const hidden = new Map<string, number>()
     let hiddenDishes = 0
@@ -81,7 +89,7 @@ export class Catalog {
       if (f.min_rating && r.rating < f.min_rating) continue
       const travel = travelMinutes(r, to), brand = words(r.name), cuisine = words(r.cuisine)
       const matches = []
-      for (const d of this.menus.get(r.id)!) {
+      for (const d of this.menu(r.id, extras)) {
         const name = words(d.name), rest = wanted.filter(w => !name.includes(w) && !cuisine.includes(w))
         // Leftover words may name the restaurant, but one food word is not enough: a kathi roll from "Biryani Hub" is not a biryani
         if (rest.length && !(rest.every(w => brand.includes(w)) && (rest.length > 1 || !this.foodWords.has(rest[0]!)))) continue

@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto'
+import { travelMinutes } from './catalog.ts'
 import type { Commerce, OrderRow, User } from './commerce.ts'
 import type { Db, Sql } from './db.ts'
 import { AppError } from './errors.ts'
@@ -80,7 +81,7 @@ export class Deliveries {
       }
       if (stage === 'pickup') {
         await sql.query('UPDATE deliveries SET picked_up_at=$2,tries=0 WHERE order_id=$1', [orderId, now])
-        await sql.query('UPDATE orders SET accepted_at=least(accepted_at,$2),preparing_at=least(preparing_at,$2),out_at=$2,live_eta=$3 WHERE id=$1', [orderId, now, this.sim(now, Math.max(5, o.eta_minutes / 2))])
+        await sql.query('UPDATE orders SET accepted_at=least(accepted_at,$2),preparing_at=least(preparing_at,$2),out_at=$2,live_eta=$3 WHERE id=$1', [orderId, now, new Date(now.getTime() + (await this.ride(sql, o)))])
       } else {
         await sql.query('UPDATE deliveries SET delivered_at=$2,tries=0 WHERE order_id=$1', [orderId, now])
         await sql.query('UPDATE orders SET delivered_at=$2 WHERE id=$1', [orderId, now])
@@ -95,6 +96,28 @@ export class Deliveries {
   async forCustomer(user: User, orderId: string) {
     const { rows: [d] } = await this.db.query<Delivery & { rider: string }>("SELECT d.*,split_part(s.name,' ',1) AS rider FROM deliveries d JOIN orders o ON o.id=d.order_id JOIN staff s ON s.id=d.rider_id WHERE d.order_id=$1 AND o.user_id=$2 AND o.cancelled_at IS NULL", [orderId, user.id])
     return d ? { rider: d.rider, code: d.delivered_at ? null : d.drop_code, picked_up_at: d.picked_up_at?.toISOString() ?? null } : null
+  }
+
+  /**
+   * When the food should arrive. With a real rider this moves: it cannot be sooner than the ride still ahead,
+   * so an order that waits on the counter shows as late instead of promising a time that has passed.
+   */
+  async arrival(user: User, orderId: string) {
+    const { rows: [o] } = await this.db.query<OrderRow & { picked_up_at: Date | null }>('SELECT o.*,d.picked_up_at FROM orders o LEFT JOIN deliveries d ON d.order_id=o.id WHERE o.id=$1 AND o.user_id=$2', [orderId, user.id])
+    if (!o || ['DELIVERED', 'CANCELLED'].includes(this.commerce.progress(o).status)) return null
+    const now = this.commerce.now().getTime(), promised = this.sim(o.placed_at, o.eta_minutes).getTime()
+    const soonest = !o.live_eta ? 0 : now + (o.picked_up_at ? 30_000 : await this.ride(this.db, o))
+    const at = Math.max((o.live_eta ?? o.delivered_at).getTime(), soonest)
+    return { at: new Date(Math.ceil(at / 60_000) * 60_000).toISOString(), late: at - promised > 60_000 }
+  }
+
+  /** How long a ride takes: the middle of this restaurant's last 20 real ones, or the distance until there are three. */
+  private async ride(sql: Sql, o: OrderRow) {
+    const { rows } = await sql.query<{ ms: number }>(`SELECT extract(epoch FROM d.delivered_at-d.picked_up_at)::float8*1000 AS ms FROM deliveries d JOIN orders o ON o.id=d.order_id
+      WHERE o.restaurant_id=$1 AND d.delivered_at IS NOT NULL ORDER BY d.delivered_at DESC LIMIT 20`, [o.restaurant_id])
+    if (rows.length >= 3) return rows.map(r => r.ms).sort((a, b) => a - b)[Math.floor(rows.length / 2)]!
+    const minutes = o.lat === null || o.lng === null ? o.eta_minutes / 2 : travelMinutes(this.commerce.catalog.restaurants.get(o.restaurant_id)!, { lat: o.lat, lng: o.lng })
+    return (Math.max(1, minutes) * 60_000) / this.commerce.simSpeed
   }
 
   private async mine(sql: Sql, me: Staff, orderId: string) {

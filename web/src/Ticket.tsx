@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, rs, say, type Cart, type Group, type Item, type Order, type Preview } from './api.ts'
+import { api, plain, rs, say, type Cart, type Group, type Item, type Order, type Preview } from './api.ts'
 import { AddedList } from './Friend.tsx'
 import { artFor, Photo } from './food.tsx'
 import { RiderMap } from './RiderMap.tsx'
@@ -98,8 +98,8 @@ function Placed({ order: o, cancel, restart, note, busy }: Props & { order: Orde
     <Rows items={o.items} /><dl className="sum"><Sum c={o} /></dl><div className="acts"><button className="btn main" onClick={restart}>Start a new order</button></div></>
   if (o.status === 'DELIVERED') return <Rate order={o} skip={restart} done={m => { note(m); setSent(true) }} />
   const step = STEPS.findIndex(s => s[0] === o.status)
-  return <><h2>{o.restaurant.name}</h2><p className="sub">About {o.minutes_left} min left</p>
-    <div className="stamp hit">Placed<small>{new Date(o.placed_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</small></div>{o.rider ? <RiderMap rider={o.rider} /> : <Road step={step} />}
+  return <><h2>{o.restaurant.name}</h2><p className="sub">{o.arrival ? `${o.arrival.late ? 'Running late. Now expected' : 'Arriving'} around ${new Date(o.arrival.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : `About ${o.minutes_left} min left`}</p>
+    <div className="stamp hit">Placed<small>{new Date(o.placed_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</small></div>{o.rider ? <RiderMap rider={o.rider} name={o.delivery?.rider} /> : <Road step={step} />}
     {o.delivery?.code && <div className="handover"><p>{o.delivery.rider} is {o.delivery.picked_up_at ? 'bringing your food' : 'picking up your food'}. Give this code only when you have it in your hands.</p><b>{o.delivery.code}</b></div>}
     <ol className="track">{STEPS.map(([k, name, text], i) => <li key={k} className={i < step ? 'past' : i === step ? 'now' : ''} aria-current={i === step ? 'step' : undefined}>{name}{i === step && <small>{text}</small>}</li>)}</ol>
     <Rows items={o.items} /><dl className="sum"><Sum c={o} /></dl>
@@ -108,15 +108,17 @@ function Placed({ order: o, cancel, restart, note, busy }: Props & { order: Orde
 }
 
 function Rate({ order, done, skip }: { order: Order; done: (message: string) => void; skip: () => void }) {
-  const [rating, setRating] = useState(0), [issues, setIssues] = useState<string[]>([]), [comment, setComment] = useState(''), [error, setError] = useState('')
+  const [rating, setRating] = useState(0), [issues, setIssues] = useState<string[]>([]), [comment, setComment] = useState(''), [stars, setStars] = useState<Record<string, number>>({}), [share, setShare] = useState(false), [error, setError] = useState('')
   const send = async () => {
     if (!rating) return setError('Choose a star rating to send your feedback.')
-    try { done((await api<{ message: string }>('POST', `/api/orders/${order.order_id}/feedback`, { rating, issues, comment })).message) } catch (e) { setError(say(e)) }
+    try { done((await api<{ message: string }>('POST', `/api/orders/${order.order_id}/feedback`, { rating, issues, comment, share, dishes: Object.entries(stars).map(([dish_id, stars]) => ({ dish_id, stars })) })).message) } catch (e) { setError(say(e)) }
   }
   return <form onSubmit={e => { e.preventDefault(); void send() }}><h2>How was it?</h2><p className="sub">Delivered from {order.restaurant.name}</p>
     <fieldset><legend>Your rating</legend><div className="stars">{[1, 2, 3, 4, 5].map(i => <label key={i} className={i <= rating ? 'on' : ''}><input className="sr" type="radio" name="r" checked={i === rating} onChange={() => { setRating(i); setError('') }} aria-label={`${i} star${i > 1 ? 's' : ''}`} />
       <svg viewBox="0 0 24 24" aria-hidden="true"><path strokeLinejoin="round" d="M12 2.800l2.800 6 6.500.8-4.800 4.500 1.300 6.500L12 17.400l-5.800 3.200 1.300-6.500L2.700 9.600l6.500-.8z" /></svg></label>)}</div></fieldset>
+    <fieldset><legend>Each dish (optional)</legend>{order.items.map(i => <label className="field dishrate" key={i.dish_id}>{plain(i.name)}<select value={stars[i.dish_id] ?? ''} onChange={e => setStars(s => { const { [i.dish_id]: _, ...rest } = s; return e.target.value ? { ...rest, [i.dish_id]: Number(e.target.value) } : rest })}><option value="">Not rated</option>{[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>{n} of 5</option>)}</select></label>)}</fieldset>
     <fieldset><legend>Anything wrong?</legend><div className="issues">{ISSUES.map(([k, t]) => <label key={k}><input className="sr" type="checkbox" checked={issues.includes(k)} onChange={() => setIssues(x => (x.includes(k) ? x.filter(y => y !== k) : [...x, k]))} />{t}</label>)}</div></fieldset>
     <fieldset><legend><label htmlFor="cm">Tell us more (optional)</label></legend><textarea id="cm" maxLength={1000} value={comment} onChange={e => setComment(e.target.value)} /></fieldset>
+    <label className="tick"><input type="checkbox" checked={share} onChange={e => setShare(e.target.checked)} />Show my first name, stars and comment to other customers</label>
     {error && <p className="warn" role="alert">{error}</p>}<div className="acts"><button className="btn main">Send feedback</button><button className="btn" type="button" onClick={skip}>Start a new order</button></div></form>
 }

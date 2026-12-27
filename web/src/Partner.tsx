@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, plain, rs, say } from './api.ts'
 import { Photo } from './food.tsx'
 import { GoogleButton } from './Google.tsx'
+import { Kitchen } from './Kitchen.tsx'
 import { stepName } from './Ticket.tsx'
 
 interface Order { order_id: string; customer: string; status: string; minutes_left: number; total: number; placed_at: string; rider_id: string | null; rider: string | null; real: boolean; taken_at: string | null; picked_up_at: string | null; pickup_code: string | null; log: { at: string; event: string; by: string }[]; items: { name: string; quantity: number }[]; complaints: { complaint_id: string; issue: string }[] }
@@ -9,7 +10,7 @@ interface Board { me: { name: string; role: 'manager' | 'rider' }; restaurant: {
 interface Metrics { orders: number; today: number; sales: number; cancelled: number; average_order: number; customers: number; restaurants: number; riders: number; groups: number; by_code: number; wait_seconds: number | null; ride_seconds: number | null; wrong_codes: number; rating: { average: number | null; n: number }
   stages: { status: string; n: number }[]; top: { name: string; city: string; orders: number; sales: number }[]; issues: { issue: string; n: number }[] }
 type Mode = 'login' | 'restaurant' | 'rider'
-const EVENT: Record<string, string> = { placed: 'Order placed', taken: 'Rider took it', assigned: 'Rider chosen by manager', given_back: 'Rider gave it back', picked_up: 'Picked up, code checked', delivered: 'Delivered, code checked', wrong_pickup_code: 'Wrong pickup code', wrong_delivery_code: 'Wrong delivery code', cancelled: 'Cancelled' }
+const EVENT: Record<string, string> = { placed: 'Order placed', taken: 'Rider took it', assigned: 'Rider chosen by manager', given_back: 'Rider gave it back', picked_up: 'Picked up, code checked', delivered: 'Delivered, code checked', wrong_pickup_code: 'Wrong pickup code', wrong_delivery_code: 'Wrong delivery code', cancelled: 'Cancelled', review_answered: 'Review answered' }
 const time = (iso: string, second?: '2-digit') => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second })
 const TITLE = { login: 'Log in', restaurant: 'Register a restaurant', rider: 'Register as a rider' }
 
@@ -43,6 +44,7 @@ export function Partner() {
     {!manager && <><h2>Waiting for a rider</h2>{pool.length ? list(pool) : <p>No requests right now. New ones appear here by themselves.</p>}</>}
     <h2>{manager ? 'Orders now' : 'Your deliveries'}</h2>{live.length ? list(live) : <p>{manager ? 'No orders right now. New ones appear here by themselves.' : 'Nothing yet. Take a request above, or your manager can give you one.'}</p>}
     {manager && <><h2>Your riders</h2><p>{board.riders.length ? board.riders.map(r => r.name).join(', ') : 'None yet.'}</p><p>To add one, give them this code. They register at {location.host}/?partner.</p><code className="token">{board.invite}</code></>}
+    {manager && <><h2>Menu, offer and reviews</h2><Kitchen /></>}
     {!!past.length && <><h2>Finished</h2>{list(past)}</>}
     <p className="fine">An order that no rider takes is delivered by the simulator. Customers’ addresses are never shown here.</p></main>
 }

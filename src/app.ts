@@ -13,9 +13,11 @@ import { AppError } from './errors.ts'
 import { Google } from './google.ts'
 import { Genie } from './genie.ts'
 import { Groups } from './group.ts'
+import { Kitchen, NewDish, NewOffer } from './kitchen.ts'
 import { createMcpServer } from './mcp.ts'
 import { OAuth } from './oauth.ts'
 import { GoogleStaff, Partners, RegisterRestaurant, RegisterRider, type Login, type Staff } from './partners.ts'
+import { Reviews } from './reviews.ts'
 
 const COOKIE = 'twiggy_session'
 const WEB = fileURLToPath(new URL('../web/dist', import.meta.url))
@@ -101,10 +103,12 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
     dish_id: z.string().max(20), quantity: z.number().int().min(0).max(MAX_QUANTITY).default(1),
     mode: z.enum(['add', 'set']).default('add'), replace_cart: z.boolean().default(false),
   })
-  const Feedback = z.object({ rating: z.number().int().min(1).max(5), issues: z.array(z.enum(ISSUES)).max(6).default([]), comment: z.string().max(1000).default('') })
+  const Feedback = z.object({ rating: z.number().int().min(1).max(5), issues: z.array(z.enum(ISSUES)).max(6).default([]), comment: z.string().max(1000).default(''), dishes: z.array(z.object({ dish_id: z.string().max(20), stars: z.number().int().min(1).max(5) })).max(50).default([]), share: z.boolean().default(false) })
+  const reviews = new Reviews(db, commerce)
   const id = (req: Request) => String(req.params.id)
   app.get('/api/restaurants', anyone, (req, res) => { res.json(commerce.search(me(res), Search.parse(req.query))) })
   app.get('/api/restaurants/:id/menu', anyone, (req, res) => { res.json(commerce.menu(me(res), id(req))) })
+  app.get('/api/restaurants/:id/reviews', session, async (req, res) => { res.json(await reviews.open(id(req))) })
   app.get('/api/cart', anyone, async (_req, res) => { res.json(await commerce.cart(me(res))) })
   app.post('/api/cart/items', anyone, async (req, res) => { res.json(await commerce.addToCart(me(res), CartChange.parse(req.body))) })
   app.post('/api/cart/preview', anyone, async (_req, res) => { res.json(await commerce.preview(me(res))) })
@@ -113,7 +117,7 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
   app.get('/api/orders/:id', anyone, async (req, res) => { res.json(await commerce.track(me(res), id(req))) })
   // Server-sent events: the order now, then again whenever something about it changes. Cancelling from another assistant shows up too
   app.get('/api/orders/:id/events', session, limit(60, (_req, res) => me(res).id), async (req, res) => {
-    const user = me(res), look = async (orderId: string) => ({ ...(await commerce.track(user, orderId)), delivery: await deliveries.forCustomer(user, orderId) }), first = await look(id(req))
+    const user = me(res), look = async (orderId: string) => ({ ...(await commerce.track(user, orderId)), delivery: await deliveries.forCustomer(user, orderId), arrival: await deliveries.arrival(user, orderId) }), first = await look(id(req))
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' }).flushHeaders()
     const ends = Date.now() + 20 * 60_000 // then the browser reconnects by itself, which checks the login again
     let sent = ''
@@ -142,6 +146,8 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
     res.json(await groups.add(code(req), bearer(req), z.object({ dish_id: z.string().max(20), quantity: z.number().int().min(1).max(5).default(1) }).parse(req.body)))
   })
 
+  app.delete('/api/group/:code/items/:item', friends, async (req, res) => { res.json(await groups.remove(code(req), bearer(req), z.coerce.number().int().positive().max(2 ** 31 - 1).parse(req.params.item))) })
+
   // ---- restaurants and riders: their own accounts and cookie, no way into a customer's ----
   const partners = new Partners(db, commerce), STAFF = 'twiggy_staff', desk = (res: Response) => res.locals.staff as Staff
   const staff: RequestHandler = async (req, res, next) => {
@@ -163,6 +169,14 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
   app.post('/api/partner/logout', async (req, res) => { await partners.logOut(cookie(req, STAFF)); res.clearCookie(STAFF, { path: '/api/partner' }).status(204).end() })
   app.get('/api/partner', staff, async (_req, res) => { res.json(res.locals.staff.role === 'admin' ? { admin: await partners.metrics() } : await partners.board(desk(res))) })
   app.post('/api/partner/orders/:id/rider', staff, inRestaurant, async (req, res) => { await deliveries.assign(desk(res), id(req), z.object({ rider_id: z.uuid() }).parse(req.body).rider_id); res.status(204).end() })
+  const kitchen = new Kitchen(db, commerce)
+  app.get('/api/partner/menu', staff, inRestaurant, (_req, res) => { res.json(kitchen.menu(desk(res))) })
+  app.post('/api/partner/dishes', staff, inRestaurant, async (req, res) => { res.status(201).json(await kitchen.addDish(desk(res), NewDish.parse(req.body))) })
+  app.delete('/api/partner/dishes/:id', staff, inRestaurant, async (req, res) => { res.json(await kitchen.removeDish(desk(res), id(req))) })
+  app.put('/api/partner/offer', staff, inRestaurant, async (req, res) => { res.json(await kitchen.setOffer(desk(res), NewOffer.parse(req.body))) })
+  app.delete('/api/partner/offer', staff, inRestaurant, async (_req, res) => { res.json(await kitchen.clearOffer(desk(res))) })
+  app.get('/api/partner/reviews', staff, inRestaurant, async (_req, res) => { res.json(await reviews.mine(desk(res))) })
+  app.post('/api/partner/reviews/:id', staff, inRestaurant, async (req, res) => { await reviews.reply(desk(res), id(req), z.object({ reply: z.string().trim().min(1).max(300) }).parse(req.body).reply); res.status(204).end() })
   app.post('/api/partner/orders/:id/take', staff, inRestaurant, async (req, res) => { await deliveries.take(desk(res), id(req)); res.status(204).end() })
   app.post('/api/partner/orders/:id/release', staff, inRestaurant, async (req, res) => { await deliveries.release(desk(res), id(req)); res.status(204).end() })
   // Slow enough that a four-digit code cannot be guessed, also because five wrong tries replace it

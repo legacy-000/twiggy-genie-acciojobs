@@ -6,10 +6,10 @@ export interface Item { dish_id: string; name: string; quantity: number; unit_pr
 export interface Cart { restaurant: { restaurant_id: string; name: string } | null; items: Item[]; subtotal: number; discount: number; total: number; eta_minutes: number | null; delivery_address: string; over_budget_by: number; budget: number | null }
 /** second holds the reasons when a large or over-budget order needs another yes. Previews made by Genie carry no id. */
 export interface Preview extends Cart { confirmation_id?: string; second?: string[] }
-export interface Added { id: number; by: string; dish: string; quantity: number }
+export interface Added { id: number; by: string; dish: string; quantity: number; gone?: boolean; mine?: boolean }
 export interface Group { code: string; restaurant: string; members: string[]; added: Added[] }
 export interface Rider { lat: number; lng: number; distance_km: number; minutes_away: number; from: { lat: number; lng: number }; to: { lat: number; lng: number } }
-export interface Order { order_id: string; status: string; restaurant: { restaurant_id: string; name: string }; items: Item[]; subtotal: number; discount: number; total: number; delivery_address: string; placed_at: string; minutes_left: number; can_cancel: boolean; rider: Rider | null; delivery?: { rider: string; code: string | null; picked_up_at: string | null } | null }
+export interface Order { order_id: string; status: string; restaurant: { restaurant_id: string; name: string }; items: Item[]; subtotal: number; discount: number; total: number; delivery_address: string; placed_at: string; minutes_left: number; can_cancel: boolean; rider: Rider | null; delivery?: { rider: string; code: string | null; picked_up_at: string | null } | null; arrival?: { at: string; late: boolean } | null }
 export interface Menu { restaurant: Restaurant; dishes: Dish[]; not_suitable_for_you: { dish_id: string; name: string; reason: string }[] }
 export interface Search { total_found: number; restaurants: Found[]; hidden_for_safety: { dishes: number; reasons: string[] } }
 export type ChatEvent =

@@ -455,3 +455,16 @@ dialog header .btn{margin:0}
 .jobs .code{font-size:26px}
 .jobs ol{display:grid;gap:4px;margin-top:8px}
 .jobs form .btn{margin-top:10px}
+
+.sheet{padding:6px 0 18px}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 18px;margin:12px 0}
+.picks label,.tick{display:flex;gap:10px;align-items:center}
+.picks input,.tick input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
+.sheet .btn{margin-top:14px}
+.sheet .btn + .link{margin-left:16px}
+.dishrate{display:grid;grid-template-columns:minmax(0,1fr) 130px;align-items:center;gap:12px}
+.sound{margin:14px 0;text-align:left}
+.sound summary{cursor:pointer}
+.added .link{display:inline;width:auto;margin:0 0 0 8px}
+@media(max-width:600px){.trio{grid-template-columns:minmax(0,1fr)}}

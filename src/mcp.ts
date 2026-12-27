@@ -4,7 +4,7 @@ import { ISSUES, MAX_QUANTITY, STATUSES, type Commerce, type User } from './comm
 import { AppError } from './errors.ts'
 
 const restaurantId = z.string().regex(/^R\d{3}$/, 'Restaurant ids look like R001')
-const dishId = z.string().regex(/^D\d{4}$/, 'Dish ids look like D0001')
+const dishId = z.string().regex(/^(D\d{4}|X[0-9A-F]{8})$/, 'Dish ids look like D0001')
 const orderId = z.string().regex(/^TG[0-9A-Z]{8}$/, 'Order ids look like TG7K2M9XQA')
 const CUISINES = ['South Indian', 'North Indian', 'Chinese', 'Biryani', 'Street Food', 'Healthy', 'Desserts', 'Seafood'] as const
 

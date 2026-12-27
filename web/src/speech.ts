@@ -39,8 +39,18 @@ export function hear(lang: Tongue, onWords: (text: string) => void) {
   return { heard, stop: () => r.stop(), abort: () => { text = ''; r.abort(); finish() } }
 }
 
+/** How Genie sounds, remembered in this browser. An empty name leaves the choice to us. */
+export const voiceSettings = {
+  read(): { rate: number; en: string; hi: string } { try { return { rate: 1.05, en: '', hi: '', ...JSON.parse(localStorage.getItem('voice-settings') ?? '{}') } } catch { return { rate: 1.05, en: '', hi: '' } } },
+  save(change: object) { try { localStorage.setItem('voice-settings', JSON.stringify({ ...this.read(), ...change })) } catch { /* only a preference */ } },
+}
+/** Voices on this device that can read this language. */
+export const voicesFor = (hindi: boolean) => (window.speechSynthesis?.getVoices() ?? []).filter(v => v.lang.toLowerCase().startsWith(hindi ? 'hi' : 'en'))
+
 function voiceFor(hindi: boolean) {
-  const all = speechSynthesis.getVoices(), want = hindi ? ['hi-IN', 'en-IN', 'en'] : ['en-IN', 'en-GB', 'en']
+  const all = speechSynthesis.getVoices(), chosen = voiceSettings.read()[hindi ? 'hi' : 'en'], mine = chosen && all.find(v => v.name === chosen)
+  if (mine) return mine
+  const want = hindi ? ['hi-IN', 'en-IN', 'en'] : ['en-IN', 'en-GB', 'en']
   for (const w of want) { const v = all.find(x => x.lang.replace('_', '-').startsWith(w)); if (v) return v }
 }
 
@@ -76,11 +86,11 @@ export class Speaker {
       if (answer) this.onStart()
       const finish = () => { clearTimeout(late); this.halt = () => {}; done() }
       // Without a voice, or if the browser forgets to say it has finished, leave time to read the caption
-      const voice = window.speechSynthesis && voiceFor(hindi), late = setTimeout(finish, voice ? 4000 + text.length * 110 : 600 + text.length * 45)
+      const voice = window.speechSynthesis && voiceFor(hindi), late = setTimeout(finish, voice ? 4000 + (text.length * 115) / voiceSettings.read().rate : 600 + text.length * 45)
       this.halt = finish
       if (!voice) return
       const u = new SpeechSynthesisUtterance(text)
-      Object.assign(u, { voice, lang: voice.lang, rate: 1.05, onend: finish, onerror: finish })
+      Object.assign(u, { voice, lang: voice.lang, rate: voiceSettings.read().rate, onend: finish, onerror: finish })
       speechSynthesis.speak(u)
     })
   }

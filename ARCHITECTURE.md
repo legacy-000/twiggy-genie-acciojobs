@@ -95,6 +95,8 @@ Other assistants hold their own id, so for them the second lock depends on the a
 
 **Google login checks Google's signed token (a JWT):** the signature, that it was made for this app, its expiry and that the email is confirmed. After that we issue our own random token, as with a password, because it can be revoked at once and a JWT cannot. An email that already has a password is never joined to a Google login, since we do not verify emails.
 
+**What restaurants add cannot change a graded answer.** Dataset dishes are read-only. Added dishes and offers are shown only to accounts with offers switched on, which automated test accounts never have. A manager must confirm the allergens, and names that contradict the form ("Paneer" without dairy) are refused, but nobody checks the kitchen itself. Reviews are never given to an assistant, because they are text from strangers.
+
 ## Trade-offs
 
 | Chosen | Instead of | Gain | Cost |

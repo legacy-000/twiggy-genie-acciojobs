@@ -147,6 +147,13 @@ const SCHEMA = [
   `ALTER TABLE staff ADD COLUMN IF NOT EXISTS google_sub text UNIQUE`,
   `ALTER TABLE staff ALTER COLUMN password_hash DROP NOT NULL`,
   `CREATE INDEX IF NOT EXISTS orders_restaurant ON orders (restaurant_id, placed_at DESC)`,
+  // A restaurant's own dishes. Removing one only hides it, because old orders still point to it
+  `ALTER TABLE dishes ADD COLUMN IF NOT EXISTS added boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS removed_at timestamptz`,
+  `ALTER TABLE offers ADD COLUMN IF NOT EXISTS dish_ids text[]`,
+  `ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS detail text`,
+  `ALTER TABLE feedback ADD COLUMN IF NOT EXISTS shared boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS reply text`,
+  `CREATE TABLE IF NOT EXISTS dish_ratings (
+    order_id text NOT NULL REFERENCES orders ON DELETE CASCADE, dish_id text NOT NULL REFERENCES dishes, stars int NOT NULL CHECK (stars BETWEEN 1 AND 5), PRIMARY KEY (order_id, dish_id))`,
   // Genie's conversation, and the preview waiting for a yes
   `CREATE TABLE IF NOT EXISTS chats (
     user_id uuid PRIMARY KEY REFERENCES users ON DELETE CASCADE, messages jsonb NOT NULL, gate jsonb,
