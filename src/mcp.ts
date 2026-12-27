@@ -27,9 +27,9 @@ const Order = z.object({
   order_id: z.string(), status: z.enum(STATUSES), restaurant: z.object({ restaurant_id: z.string(), name: z.string() }), items: z.array(Item),
   subtotal: z.number(), discount: z.number(), total: z.number(), delivery_address: z.string(), placed_at: z.string(), minutes_left: z.number(), can_cancel: z.boolean(),
   rider: z.object({
-    simulated: z.literal(true), distance_km: z.number().describe('Straight-line distance left to the user'), minutes_away: z.number(),
+    simulated: z.boolean().describe('False when this is the real position of a rider\'s phone'), seen_minutes_ago: z.number().nullable().describe('Age of a real position. Null for a simulated rider'), distance_km: z.number().describe('Straight-line distance left to the user'), minutes_away: z.number(),
     lat: z.number(), lng: z.number(), from: Point, to: Point,
-  }).nullable().describe('Only while the order is out for delivery. A simulated rider, not a real person.'),
+  }).nullable().describe('Only while the order is out for delivery. A simulated rider, unless a real one is sharing their position.'),
 })
 const Complaint = z.object({ complaint_id: z.string(), order_id: z.string(), restaurant: z.string(), issue: z.enum(ISSUES), details: z.string(), status: z.literal('RECORDED'), created_at: z.string() })
 

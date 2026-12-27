@@ -130,6 +130,9 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS deliveries (
     order_id text PRIMARY KEY REFERENCES orders ON DELETE CASCADE, rider_id uuid NOT NULL REFERENCES staff, pickup_code text NOT NULL, drop_code text NOT NULL,
     tries int NOT NULL DEFAULT 0, taken_at timestamptz NOT NULL, picked_up_at timestamptz, delivered_at timestamptz)`,
+  // Where the rider's phone was last. Kept only while they carry the food
+  `ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS seen_lat float8, ADD COLUMN IF NOT EXISTS seen_lng float8, ADD COLUMN IF NOT EXISTS seen_at timestamptz`,
+  `UPDATE deliveries SET seen_lat=NULL,seen_lng=NULL,seen_at=NULL WHERE seen_at < now() - interval '1 day'`,
   `CREATE INDEX IF NOT EXISTS deliveries_rider ON deliveries (rider_id)`,
   // Who did what, and when. Rows can be added, never changed or removed, not even by our own code
   `CREATE TABLE IF NOT EXISTS audit_log (

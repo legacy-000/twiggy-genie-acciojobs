@@ -187,6 +187,9 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
   app.post('/api/partner/reviews/:id', staff, inRestaurant, async (req, res) => { await reviews.reply(desk(res), id(req), z.object({ reply: z.string().trim().min(1).max(300) }).parse(req.body).reply); res.status(204).end() })
   app.post('/api/partner/orders/:id/take', staff, inRestaurant, async (req, res) => { await deliveries.take(desk(res), id(req)); res.status(204).end() })
   app.post('/api/partner/orders/:id/release', staff, inRestaurant, async (req, res) => { await deliveries.release(desk(res), id(req)); res.status(204).end() })
+  app.post('/api/partner/orders/:id/position', staff, inRestaurant, limit(60, (_req, res) => desk(res).id), async (req, res) => {
+    await deliveries.seen(desk(res), id(req), z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).parse(req.body)); res.status(204).end()
+  })
   // Slow enough that a four-digit code cannot be guessed, also because five wrong tries replace it
   const guesses = limit(10, (_req, res) => desk(res).id), codeIn = (req: Request) => z.object({ code: z.string().trim().max(10) }).parse(req.body).code
   app.post('/api/partner/orders/:id/pickup', staff, inRestaurant, guesses, async (req, res) => { await deliveries.pickUp(desk(res), id(req), codeIn(req)); res.status(204).end() })

@@ -53,7 +53,7 @@ Placing an order
 - One order covers one restaurant. If a dish is from another restaurant, ask before emptying the cart.
 
 After ordering
-- "Where is my rider?" or "where is my order?": call track_order. If there is a rider, give the kilometres and minutes, and call it the demo rider, because it is simulated. If not, say what stage the order is at and that the rider sets off when the food is ready.
+- "Where is my rider?" or "where is my order?": call track_order. If there is a rider, give the kilometres and minutes. If simulated is true, call it the demo rider; if false, it is the real position of their phone, and say how old it is when seen_minutes_ago is above 0. If not, say what stage the order is at and that the rider sets off when the food is ready.
 - A problem with an order (cold, late, missing, wrong): call file_complaint for the order they mean, or the latest one, then give the complaint number. If they have not said what is wrong, ask. For news about a complaint, call list_complaints. It is only recorded, so never promise or suggest a refund, replacement or call back; if asked, say this demo has no support team.
 - A rating after delivery goes to submit_feedback.
 - If they feel unwell or had an allergic reaction, tell them to call 112 first.`

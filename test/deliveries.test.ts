@@ -68,6 +68,45 @@ test('pickup and delivery each need the other side\'s code, and every step is in
   for (const sql of ["UPDATE audit_log SET event='x'", 'DELETE FROM audit_log']) await assert.rejects(s.db.query(sql), /cannot be changed/)
 })
 
+test('the customer sees the real position of the rider, only while the food is on its way', async () => {
+  const { id, customer } = await order(), [me, other] = [riders[3]!, riders[4]!], there = { lat: 12.96, lng: 77.6 }
+  await act(me, id, 'take')
+  assert.equal(await act(me, id, 'position', there), 409, 'not before pickup')
+  const pickup = (await board(manager)).orders.find((o: any) => o.order_id === id).pickup_code
+  await act(me, id, 'pickup', { code: pickup })
+  const before = await live(id, customer)
+  assert.deepEqual([before.rider.simulated, before.rider.seen_minutes_ago], [true, null])
+  assert.equal(await act(me, id, 'position', there), 204)
+  const now = await live(id, customer)
+  assert.deepEqual([now.rider.simulated, now.rider.lat, now.rider.lng, now.rider.seen_minutes_ago], [false, 12.96, 77.6, 0])
+  assert.equal(now.rider.minutes_away, now.minutes_left)
+  assert.equal(now.minutes_left, Math.ceil(now.rider.distance_km * 3)) // real minutes, not the demo's fast ones
+  assert.equal(await act(other, id, 'position', there), 409, 'another rider cannot move it')
+  assert.equal(await act(customer, id, 'position', there), 401)
+  assert.equal(await act(me, id, 'position', { lat: 19.07, lng: 72.87 }), 409, 'Mumbai is not on the way')
+  assert.equal(await act(me, id, 'position', { lat: 200, lng: 0 }), 400)
+  s.skip(5)
+  const later = await live(id, customer)
+  assert.deepEqual([later.rider.lat, later.rider.seen_minutes_ago], [12.96, 5], 'a lost signal shows its age instead of a guess')
+  assert.ok(!JSON.stringify([await board(manager), await board(me)]).includes('12.96'))
+  assert.equal(await act(me, id, 'deliver', { code: now.delivery.code }), 204)
+  assert.equal(await act(me, id, 'position', there), 409, 'not after the door')
+  const { rows: [kept] } = await s.db.query('SELECT seen_lat,seen_lng,seen_at FROM deliveries WHERE order_id=$1', [id])
+  assert.deepEqual(kept, { seen_lat: null, seen_lng: null, seen_at: null })
+})
+
+test('a demo order someone left behind does not block the shared demo rider for long', async () => {
+  await s.db.query("UPDATE staff SET email='rider@demo.test' WHERE email='r4@example.com'")
+  const demo = riders[4]!, [old, soon] = [await order(), await order()]
+  assert.equal(await act(demo, old.id, 'take'), 204)
+  assert.equal(await act(demo, soon.id, 'take'), 409, 'still busy at first')
+  s.skip(11)
+  const late = await order()
+  assert.equal(await act(demo, late.id, 'take'), 204)
+  assert.equal((await json(fetch(`${s.url}/api/orders/${old.id}`, { headers: old.customer }))).status, 'DELIVERED')
+  assert.equal(await act(demo, late.id, 'release'), 204)
+})
+
 test('five wrong tries replace the code', async () => {
   const { id, customer } = await order(), me = riders[2]!
   await act(me, id, 'take')

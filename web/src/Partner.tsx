@@ -10,7 +10,7 @@ interface Board { me: { name: string; role: 'manager' | 'rider' }; restaurant: {
 interface Metrics { orders: number; today: number; sales: number; cancelled: number; average_order: number; customers: number; restaurants: number; riders: number; groups: number; by_code: number; wait_seconds: number | null; ride_seconds: number | null; wrong_codes: number; rating: { average: number | null; n: number }
   stages: { status: string; n: number }[]; top: { name: string; city: string; orders: number; sales: number }[]; issues: { issue: string; n: number }[] }
 type Mode = 'login' | 'restaurant' | 'rider'
-const EVENT: Record<string, string> = { placed: 'Order placed', taken: 'Rider took it', assigned: 'Rider chosen by manager', given_back: 'Rider gave it back', picked_up: 'Picked up, code checked', delivered: 'Delivered, code checked', wrong_pickup_code: 'Wrong pickup code', wrong_delivery_code: 'Wrong delivery code', cancelled: 'Cancelled', review_answered: 'Review answered' }
+const EVENT: Record<string, string> = { placed: 'Order placed', taken: 'Rider took it', assigned: 'Rider chosen by manager', given_back: 'Rider gave it back', picked_up: 'Picked up, code checked', delivered: 'Delivered, code checked', wrong_pickup_code: 'Wrong pickup code', wrong_delivery_code: 'Wrong delivery code', cancelled: 'Cancelled', left_unfinished: 'Left unfinished, closed by the simulator', review_answered: 'Review answered' }
 const time = (iso: string, second?: '2-digit') => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second })
 const TITLE = { login: 'Log in', restaurant: 'Register a restaurant', rider: 'Register as a rider' }
 
@@ -36,7 +36,8 @@ export function Partner() {
     {!manager && pool.includes(o) && <button className="btn main" onClick={() => step(o, 'take')}>Take delivery</button>}
     {!manager && live.includes(o) && <form key={o.picked_up_at ?? 'pickup'} onSubmit={e => { e.preventDefault(); const f = e.currentTarget; step(o, o.picked_up_at ? 'deliver' : 'pickup', { code: new FormData(f).get('code') }); f.reset() }}>
       <label className="field">{o.picked_up_at ? 'Code from the customer' : 'Code from the restaurant'}<input name="code" required inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" /></label>
-      <button className="btn main">{o.picked_up_at ? 'Delivered' : 'Picked up'}</button>{!o.picked_up_at && <button className="link" type="button" onClick={() => step(o, 'release')}>Give it back</button>}</form>}
+      <button className="btn main">{o.picked_up_at ? 'Delivered' : 'Picked up'}</button>{!o.picked_up_at && <button className="link" type="button" onClick={() => step(o, 'release')}>Give it back</button>}
+      {o.picked_up_at ? <Sharing order={o.order_id} customer={o.customer} /> : <p className="usage">After pickup, {o.customer} can see your location until you hand over the food.</p>}</form>}
     {manager && (live.includes(o) && o.real && !o.picked_up_at && o.status !== 'OUT_FOR_DELIVERY' ? <label className="field">Rider<select value={o.rider_id ?? ''} disabled={!board.riders.length} onChange={e => step(o, 'rider', { rider_id: e.target.value })}>
       <option value="" disabled>{board.riders.length ? 'Choose' : 'No riders yet'}</option>{board.riders.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label> : o.rider && <p>Rider: {o.rider}</p>)}</li>)}</ul>
   return <main className="friend partner"><h1>{board.restaurant.name}</h1><p>{board.me.name}, {manager ? 'manager' : 'rider'}, {board.restaurant.city}. {logOut}</p>
@@ -47,6 +48,30 @@ export function Partner() {
     {manager && <><h2>Menu, offer and reviews</h2><Kitchen /></>}
     {!!past.length && <><h2>Finished</h2>{list(past, true)}</>}
     <p className="fine">An order that no rider takes is delivered by the simulator. Customers’ addresses are never shown here.</p></main>
+}
+
+/** Sends this phone's position while the rider carries an order. The browser asks the rider first. */
+function Sharing({ order, customer }: { order: string; customer: string }) {
+  const [said, setSaid] = useState<{ text: string; bad?: boolean }>({ text: 'Finding your location' })
+  useEffect(() => {
+    if (!navigator.geolocation) return setSaid({ text: `This browser cannot share a location, so ${customer} sees an estimate.`, bad: true })
+    let last: { lat: number; lng: number } | undefined, fresh = false, sentAt = 0, sending = false, over = false, lock: { release: () => Promise<void> } | undefined
+    const watch = navigator.geolocation.watchPosition(p => { last = { lat: p.coords.latitude, lng: p.coords.longitude }; fresh = true; void send() },
+      e => { if (e.code === 1) { last = undefined; setSaid({ text: `Location is off, so ${customer} sees an estimate. Allow it for this site in your browser to share it.`, bad: true }) } }, { enableHighAccuracy: true, maximumAge: 5000 })
+    // At most every 3 seconds while moving. Standing still, every 15, so the customer knows the phone is still there
+    const send = async () => {
+      if (!last || sending || over || Date.now() - sentAt < (fresh ? 3000 : 15_000)) return
+      sending = true; fresh = false; sentAt = Date.now()
+      try { await api('POST', `/api/partner/orders/${order}/position`, last); if (!over) setSaid({ text: `${customer} can see where you are until you hand over the food. Keep this page open.` }) }
+      catch (e) { if (!over) setSaid({ text: say(e), bad: true }) } finally { sending = false }
+    }
+    const beat = setInterval(send, 1000)
+    // A sleeping screen stops the location, so ask the phone to stay awake
+    const awake = () => { if (!document.hidden) (navigator as any).wakeLock?.request('screen').then((l: typeof lock) => { if (over) void l?.release(); else lock = l }, () => {}) }
+    awake(); document.addEventListener('visibilitychange', awake)
+    return () => { over = true; navigator.geolocation.clearWatch(watch); clearInterval(beat); document.removeEventListener('visibilitychange', awake); void lock?.release().catch(() => {}) }
+  }, [order, customer])
+  return <p className={said.bad ? 'err' : 'usage'} role="status">{said.text}</p>
 }
 
 /** Every number on one page, refreshed as orders come in. */

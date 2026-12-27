@@ -81,7 +81,7 @@ export class Partners {
   async board(me: Staff) {
     const manager = me.role === 'manager', place = this.commerce.catalog.restaurants.get(me.restaurant_id)!
     const { rows } = await this.db.query<OrderRow & { customer: string; rider_id: string | null; rider: string | null; pickup_code: string | null; taken_at: Date | null; picked_up_at: Date | null; real: boolean }>(
-      `SELECT o.*,split_part(u.name,' ',1) AS customer,u.email IS NOT NULL AS real,r.rider_id,r.pickup_code,r.taken_at,r.picked_up_at,s.name AS rider FROM orders o JOIN users u ON u.id=o.user_id
+      `SELECT o.*,split_part(u.name,' ',1) AS customer,u.email IS NOT NULL AS real,r.rider_id,r.pickup_code,r.taken_at,r.picked_up_at,r.seen_lat,r.seen_lng,r.seen_at,s.name AS rider FROM orders o JOIN users u ON u.id=o.user_id
        LEFT JOIN deliveries r ON r.order_id=o.id LEFT JOIN staff s ON s.id=r.rider_id
        WHERE o.restaurant_id=$1 ${manager ? '' : 'AND (r.rider_id=$2 OR (r.order_id IS NULL AND u.email IS NOT NULL AND o.cancelled_at IS NULL AND o.out_at>$3))'} ORDER BY o.placed_at DESC LIMIT 30`, manager ? [me.restaurant_id] : [me.restaurant_id, me.id, this.commerce.now()])
     const ids = rows.map(o => o.id)

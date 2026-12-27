@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
-import { travelMinutes } from './catalog.ts'
-import type { Commerce, OrderRow, User } from './commerce.ts'
+import { distanceKm, travelMinutes } from './catalog.ts'
+import { roadMinutes, SEEN, type Commerce, type OrderRow, type User } from './commerce.ts'
 import type { Db, Sql } from './db.ts'
 import { AppError } from './errors.ts'
 import type { Staff } from './partners.ts'
@@ -8,6 +8,8 @@ import type { Staff } from './partners.ts'
 const WAITING = ['PLACED', 'ACCEPTED', 'PREPARING'], TRIES = 5
 /** Once a person has the order the timer must not finish it for them, but nothing may hang forever either. */
 const LONGEST = 24 * 3_600_000
+/** Further away than this is somebody trying the demo from another city, not a rider on the way. */
+const TOO_FAR_KM = 60
 const newCode = () => String(randomInt(10_000)).padStart(4, '0')
 interface Delivery { order_id: string; rider_id: string; pickup_code: string; drop_code: string; tries: number; taken_at: Date; picked_up_at: Date | null; delivered_at: Date | null }
 
@@ -42,6 +44,10 @@ export class Deliveries {
       if (!WAITING.includes(this.commerce.progress(o).status)) throw new AppError('too_late', 'This order has already left or is finished.', 409)
       const { rows: [email] } = await sql.query('SELECT 1 FROM users WHERE id=$1 AND email IS NOT NULL', [o.user_id])
       if (!email) throw new AppError('test_order', 'This is an automated test order. The simulator delivers it.', 409)
+      // Reviewers share the demo rider. Someone who picked up an order and left must not block it for the next person
+      const { rows: left } = await sql.query<{ id: string }>(`UPDATE orders o SET delivered_at=$2,out_at=least(o.out_at,$2) FROM deliveries d JOIN staff s ON s.id=d.rider_id
+        WHERE d.order_id=o.id AND d.rider_id=$1 AND s.email='rider@demo.test' AND o.cancelled_at IS NULL AND o.delivered_at>$2 AND greatest(d.taken_at,d.picked_up_at) < $2::timestamptz - interval '10 minutes' RETURNING o.id`, [riderId, now])
+      for (const { id } of left) await this.log(sql, id, now, 'left_unfinished', by)
       const { rows: busy } = await sql.query('SELECT 1 FROM deliveries d JOIN orders o ON o.id=d.order_id WHERE d.rider_id=$1 AND o.cancelled_at IS NULL AND o.delivered_at>$2', [riderId, now])
       if (busy.length) throw new AppError('rider_busy', by.role === 'rider' ? 'Finish your current delivery first.' : 'That rider is already on a delivery.', 409)
       await sql.query(`INSERT INTO deliveries (order_id,rider_id,pickup_code,drop_code,taken_at) VALUES ($1,$2,$3,$4,$5)
@@ -83,13 +89,23 @@ export class Deliveries {
         await sql.query('UPDATE deliveries SET picked_up_at=$2,tries=0 WHERE order_id=$1', [orderId, now])
         await sql.query('UPDATE orders SET accepted_at=least(accepted_at,$2),preparing_at=least(preparing_at,$2),out_at=$2,live_eta=$3 WHERE id=$1', [orderId, now, new Date(now.getTime() + (await this.ride(sql, o)))])
       } else {
-        await sql.query('UPDATE deliveries SET delivered_at=$2,tries=0 WHERE order_id=$1', [orderId, now])
+        await sql.query('UPDATE deliveries SET delivered_at=$2,tries=0,seen_lat=NULL,seen_lng=NULL,seen_at=NULL WHERE order_id=$1', [orderId, now])
         await sql.query('UPDATE orders SET delivered_at=$2 WHERE id=$1', [orderId, now])
       }
       await this.log(sql, orderId, now, stage === 'pickup' ? 'picked_up' : 'delivered', me)
       return true
     })
     if (!right) throw new AppError('wrong_code', stage === 'pickup' ? 'That is not the pickup code. Ask the restaurant to read it again.' : 'That is not the delivery code. Ask the customer to read it again.', 409)
+  }
+
+  /** The rider's phone says where it is. Accepted only between pickup and the door, kept as one latest spot, and never logged. */
+  async seen(me: Staff, orderId: string, at: { lat: number; lng: number }) {
+    const { rows: [o] } = await this.db.query<{ lat: number | null; lng: number | null }>(
+      'SELECT o.lat,o.lng FROM deliveries d JOIN orders o ON o.id=d.order_id WHERE d.order_id=$1 AND d.rider_id=$2 AND d.picked_up_at IS NOT NULL AND d.delivered_at IS NULL AND o.cancelled_at IS NULL AND o.delivered_at>$3', [orderId, me.id, this.commerce.now()])
+    if (!o) throw new AppError('not_on_the_way', 'You are not carrying this order.', 409)
+    if (o.lat === null || o.lng === null || distanceKm(at, { lat: o.lat, lng: o.lng }) > TOO_FAR_KM) throw new AppError('too_far', 'You are too far from this delivery, so the customer sees an estimate instead of your location.', 409)
+    // Checked again here: the food may have been handed over a moment ago
+    await this.db.query('UPDATE deliveries SET seen_lat=$3,seen_lng=$4,seen_at=$5 WHERE order_id=$1 AND rider_id=$2 AND delivered_at IS NULL', [orderId, me.id, Number(at.lat.toFixed(5)), Number(at.lng.toFixed(5)), this.commerce.now()])
   }
 
   /** What the customer sees. Only the web app shows the code, never an assistant. */
@@ -103,8 +119,13 @@ export class Deliveries {
    * so an order that waits on the counter shows as late instead of promising a time that has passed.
    */
   async arrival(user: User, orderId: string) {
-    const { rows: [o] } = await this.db.query<OrderRow & { picked_up_at: Date | null }>('SELECT o.*,d.picked_up_at FROM orders o LEFT JOIN deliveries d ON d.order_id=o.id WHERE o.id=$1 AND o.user_id=$2', [orderId, user.id])
+    const { rows: [o] } = await this.db.query<OrderRow & { picked_up_at: Date | null }>(`SELECT o.*,d.picked_up_at,${SEEN} FROM orders o LEFT JOIN deliveries d ON d.order_id=o.id WHERE o.id=$1 AND o.user_id=$2`, [orderId, user.id])
     if (!o || ['DELIVERED', 'CANCELLED'].includes(this.commerce.progress(o).status)) return null
+    const road = roadMinutes(o)
+    if (road) { // a real phone moves in real minutes, so the promise is counted in real minutes too
+      const at = this.commerce.now().getTime() + road * 60_000
+      return { at: new Date(Math.ceil(at / 60_000) * 60_000).toISOString(), late: at - (o.placed_at.getTime() + o.eta_minutes * 60_000) > 60_000 }
+    }
     const now = this.commerce.now().getTime(), promised = this.sim(o.placed_at, o.eta_minutes).getTime()
     const soonest = !o.live_eta ? 0 : now + (o.picked_up_at ? 30_000 : await this.ride(this.db, o))
     const at = Math.max((o.live_eta ?? o.delivered_at).getTime(), soonest)

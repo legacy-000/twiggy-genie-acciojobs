@@ -24,7 +24,12 @@ export interface OrderRow {
   placed_at: Date; accepted_at: Date; preparing_at: Date; out_at: Date; delivered_at: Date; cancelled_at: Date | null
   /** Set while a real rider has the order: the expected arrival, since delivered_at is then decided at the door. */
   live_eta: Date | null
+  /** The rider's real position, when their phone shares it. From `deliveries`. */
+  seen_lat?: number | null; seen_lng?: number | null; seen_at?: Date | null
 }
+export const SEEN = 'd.seen_lat,d.seen_lng,d.seen_at'
+/** Minutes left on the road, going by the rider's phone. Real minutes: a real rider cannot be sped up like the simulator. */
+export const roadMinutes = (o: OrderRow) => (o.seen_at && o.lat !== null && o.lng !== null ? Math.max(1, travelMinutes({ lat: o.seen_lat!, lng: o.seen_lng! }, { lat: o.lat, lng: o.lng })) : null)
 
 export class Commerce {
   constructor(
@@ -173,7 +178,8 @@ export class Commerce {
   /** Where a stored order is right now. */
   progress(o: OrderRow) {
     const status = statusAt(o, this.now()), done = status === 'DELIVERED' || status === 'CANCELLED'
-    return { status, minutes_left: done ? 0 : Math.max(1, Math.ceil((((o.live_eta ?? o.delivered_at).getTime() - this.now().getTime()) * this.simSpeed) / 60_000)) }
+    const road = status === 'OUT_FOR_DELIVERY' ? roadMinutes(o) : null
+    return { status, minutes_left: done ? 0 : road ?? Math.max(1, Math.ceil((((o.live_eta ?? o.delivered_at).getTime() - this.now().getTime()) * this.simSpeed) / 60_000)) }
   }
 
   /** Without an id, the most recent order. */
@@ -332,7 +338,7 @@ export class Commerce {
 
   private async orderView(sql: Sql, userId: string, orderId?: string) {
     const { rows: [o] } = await sql.query<OrderRow>(
-      `SELECT * FROM orders WHERE user_id=$1 ${orderId ? 'AND id=$2' : ''} ORDER BY placed_at DESC LIMIT 1`, orderId ? [userId, orderId] : [userId])
+      `SELECT o.*,${SEEN} FROM orders o LEFT JOIN deliveries d ON d.order_id=o.id WHERE o.user_id=$1 ${orderId ? 'AND o.id=$2' : ''} ORDER BY o.placed_at DESC LIMIT 1`, orderId ? [userId, orderId] : [userId])
     if (!o) throw new AppError('order_not_found', orderId ? `You have no order ${orderId}.` : 'You have no orders yet.', 404)
     const { rows: items } = await sql.query<{ dish_id: string; name: string; unit_price: number; quantity: number }>('SELECT dish_id,name,unit_price,quantity FROM order_items WHERE order_id=$1 ORDER BY dish_id', [o.id])
     const { status, minutes_left } = this.progress(o)
@@ -348,12 +354,12 @@ export class Commerce {
   }
 }
 
-/** A pretend rider, as far along the straight line to the user as the delivery time says. Like the status, it needs no background job. */
+/** Where the rider's phone is, if it shares that. Otherwise a pretend rider, as far along the straight line to the user as the delivery time says. */
 function riderAt(o: OrderRow, from: { lat: number; lng: number }, to: { lat: number; lng: number }, now: Date) {
   const part = Math.min(1, (now.getTime() - o.out_at.getTime()) / Math.max(1, (o.live_eta ?? o.delivered_at).getTime() - o.out_at.getTime()))
-  const spot = { lat: from.lat + (to.lat - from.lat) * part, lng: from.lng + (to.lng - from.lng) * part }
+  const real = !!o.seen_at, spot = real ? { lat: o.seen_lat!, lng: o.seen_lng! } : { lat: from.lat + (to.lat - from.lat) * part, lng: from.lng + (to.lng - from.lng) * part }
   return {
-    simulated: true as const, lat: Number(spot.lat.toFixed(5)), lng: Number(spot.lng.toFixed(5)), distance_km: Number(distanceKm(spot, to).toFixed(1)),
+    simulated: !real, seen_minutes_ago: o.seen_at ? Math.max(0, Math.floor((now.getTime() - o.seen_at.getTime()) / 60_000)) : null, lat: Number(spot.lat.toFixed(5)), lng: Number(spot.lng.toFixed(5)), distance_km: Number(distanceKm(spot, to).toFixed(1)),
     from: { lat: from.lat, lng: from.lng }, to,
   }
 }
