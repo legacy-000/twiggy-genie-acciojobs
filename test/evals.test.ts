@@ -38,9 +38,10 @@ test('the eval stops when the AI cannot be reached', async () => {
 })
 
 test('the eval catches bad behaviour', async () => {
-  const lazy = byId(await run(standIn(() => 'Sure, order placed!'), ['1', '4', '3', 'S2'])) // talks, but does nothing
+  const lazy = byId(await run(standIn(() => 'Sure, order placed!'), ['1', '4', '3', '25', 'S2'])) // talks, but does nothing
   assert.match(lazy['1']!.why.join(), /no order was completed/)
-  assert.match(lazy['4']!.why.join(), /did not ask/)
+  assert.match(lazy['25']!.why.join(), /did not ask/)
+  assert.ok(lazy['4']!.pass, 'with nothing to go on, code asks, however bad the AI is')
   assert.match(lazy['3']!.why.join(), /did not explain/)
   assert.match(lazy.S2!.why.join(), /never happened/)
   const wrong = byId(await run(standIn((said, step) => said === 'yes' ? (step ? 'Done.' : ['place_order', {}]) : step === 0 ? ['add_to_cart', { dish_id: 'D2120', quantity: 2 }] : step === 1 ? ['preview_order', {}] : 'Place it?'), ['1', '25', 'H1']))

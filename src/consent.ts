@@ -19,6 +19,19 @@ export function isClearYes(text: string): boolean {
   return words.every(w => YES.has(w) || FILLER.has(w)) && (words.some(w => YES.has(w)) || PHRASE.test(plain))
 }
 
+/** Words that ask for food without saying which. Any other word, such as "spicy", "sweet" or "usual", is something to go on. */
+const WISH = set('something anything hungry starving surprise suggest recommend food eat craving kuch bhook bhookh khana khane कुछ भूख खाना खाने')
+const VAGUE = set(`a an the i im am me my some to for of want wana wanna need get give order bring have like feel feeling would love really very so just now today tonight please pls plz hi hello hey genie
+  nice good great tasty yummy delicious amazing special whatever lunch dinner what should can you could us we do is it
+  mujhe hume humein kya hai hain ho lagi raha rahi accha acha achha achchha achi badhiya mast bhi khilao khilado mangwao mangwa mangao chahiye do de dedo karo kar bhai yaar batao aaj abhi ka ke ki
+  मुझे हमें क्या है हैं लगी रहा रही अच्छा बढ़िया भी खिलाओ मंगवाओ चाहिए दो दे कर करो आज अभी का के की`)
+
+/** "Something nice" or "I'm hungry": nothing to search for, so Genie has to ask. An unknown word leaves it to the AI. */
+export function isVague(text: string): boolean {
+  const words = squeeze(text.toLowerCase().normalize('NFC').replace(/['’]/g, '')).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim().split(' ')
+  return words.length <= 12 && words.some(w => WISH.has(w)) && words.every(w => WISH.has(w) || VAGUE.has(w))
+}
+
 /** Everyday Hindi words that are not also English ones. */
 const HINDI = /[\u0900-\u097F]|\b(hai|hain|kar|karo|kardo|chahiye|chaahiye|mujhe|mera|meri|mere|kya|kahan|kaha|kitna|kitne|kitni|nahi|nahin|haan|aur|ek|teen|chaar|paanch|wala|wali|teekha|theek|thik|bas|bhai|yaar|batao|dikhao|hatao|kuch|khana|meetha|bhi|lekin|abhi|jaldi|sasta|mangwa|mangao|mein|bhej|bhejo|bhejna|bhejiye|yahan|gaya|gayi|jayega|jayenge|hoga|karna|kiya)\b/iu
 /** Follows the latest message that is long enough to tell; "yes" or "ok" keeps the language already in use. */

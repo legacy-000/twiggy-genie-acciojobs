@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { simulateReadableStream, streamText } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
-import { asksToCancel, isClearYes, replyLanguage } from '../src/consent.ts'
+import { asksToCancel, isClearYes, isVague, replyLanguage } from '../src/consent.ts'
 import { restFor, withBackup } from '../src/model.ts'
 import { startServer, type Server } from './helpers.ts'
 
@@ -13,7 +13,7 @@ const prompts: string[] = []
 const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: 1, reasoning: undefined } }
 const model = new MockLanguageModelV4({
   doStream: async options => {
-    prompts.push(JSON.stringify([options.prompt, options.tools]))
+    prompts.push(JSON.stringify([options.prompt, options.tools, options.toolChoice]))
     const step = script.shift() ?? 'Done.'
     if (step instanceof Error) throw step
     const body: any[] = typeof step === 'string'
@@ -51,6 +51,21 @@ test('what counts as a clear yes', () => {
   for (const no of ['', 'no', 'nahi', 'hmm', 'maybe', 'yes but make it two', 'yes, two', 'haan do', 'ek aur', 'ok wait', 'yes?', 'is it spicy', 'ok how spicy is it', "don't place it", 'do not place the order', 'place', 'order', 'please', 'haan lekin kam teekha', 'yes and add a coke', 'नहीं', 'हाँ लेकिन', 'हाँ दो', 'दो', 'हाँ दो कर दो', 'हाँ मत करो', 'रुको', 'yes 2', 'shayad', 'the order', 'not ok', 'cancel', 'do order'])
     assert.equal(isClearYes(no), false, no)
   assert.ok(asksToCancel('please cancel it') && asksToCancel('order radd kar do') && !asksToCancel('where is it'))
+})
+
+test('a request with nothing to search for is asked about, once', async () => {
+  for (const vague of ['something nice', "I'm hungry", 'surprise me', 'order some food please', 'what should I eat today?', 'kuch accha khilao', 'bhook lagi hai', 'mujhe khana chahiye', 'कुछ अच्छा खिलाओ'])
+    assert.equal(isVague(vague), true, vague)
+  for (const clear of ['something spicy', 'something nice under 300', 'my usual', 'I want prawn curry', 'kuch meetha chahiye', 'where is my food', 'something for two', 'jain food', 'lunch', 'yes', 'nice', 'cancel my food', 'khana kahan hai', 'something from Spice House 7', ''])
+    assert.equal(isVague(clear), false, clear)
+  const p = await person(), before = prompts.length, first = await p.say('something nice', [['add_to_cart', { dish_id: DOSA }]], 'Added.')
+  assert.match(first.text, /^What are you in the mood for\?/)
+  assert.deepEqual([prompts.length, first.results, first.events.at(-1).type], [before, [], 'done']) // the AI was not asked
+  assert.match((await p.get('/api/chat')).messages.at(-1).text, /in the mood/)
+  const next = await p.say('anything', ...preview) // already asked, so now Genie has to choose
+  assert.equal(next.results[1].total, 272)
+  assert.ok(prompts.at(-2)!.includes('{"type":"required"}') && !prompts.at(-1)!.includes('{"type":"required"}'))
+  assert.match((await (await person()).say('kuch accha khilao')).text, /^Kya khane ka mood hai\?/)
 })
 
 test('replies in the language the user is using', () => {

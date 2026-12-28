@@ -3,7 +3,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { dynamicTool, isStepCount, jsonSchema, streamText, type LanguageModel, type ModelMessage, type ToolSet } from 'ai'
 import { point, ProfileFields, type Auth } from './auth.ts'
 import type { Commerce, User } from './commerce.ts'
-import { asksToCancel, isClearYes, replyLanguage } from './consent.ts'
+import { asksToCancel, isClearYes, isVague, replyLanguage } from './consent.ts'
 import type { Db } from './db.ts'
 import { AppError } from './errors.ts'
 import { findSpot, Places, type Place } from './places.ts'
@@ -64,6 +64,9 @@ const LANGUAGE = {
   Hinglish: 'Write every reply in Hinglish: everyday Hindi mixed with English, in Latin letters.',
 }
 
+/** Sent without asking the AI at all when a message gives nothing to search for: left to itself it sometimes picked a dish. */
+const ASK = { English: 'What are you in the mood for? A dish, a cuisine, or just “spicy” or “sweet” is enough.', Hinglish: 'Kya khane ka mood hai? Koi dish, cuisine, ya bas “spicy” ya “meetha” bata dijiye.' }
+
 /** Where the person is, sent by their browser only when they ask Genie to use it. */
 export type Here = Pick<Place, 'city' | 'address' | 'lat' | 'lng'>
 const DELIVER_TO = {
@@ -89,7 +92,7 @@ export class Genie {
   async history(user: User) {
     const { messages } = await this.load(user)
     return messages.flatMap(m => {
-      const text = typeof m.content === 'string' ? m.content : m.role === 'tool' ? '' : m.content.flatMap(p => (p.type === 'text' ? [p.text] : [])).join('')
+      const text = textOf(m)
       return text.trim() && (m.role === 'user' || m.role === 'assistant') ? [{ role: m.role, text: m.role === 'user' ? text : unstarred(text) }] : []
     })
   }
@@ -118,8 +121,16 @@ export class Genie {
 
       const messages: ModelMessage[] = [...chat.messages, { role: 'user', content: message }]
       const language = replyLanguage(messages.flatMap(m => (m.role === 'user' && typeof m.content === 'string' ? [m.content] : [])))
+      // Asked once only: after this question, "anything" means "you choose", so the AI has to start with a tool
+      const vague = isVague(message), asked = Object.values(ASK).includes(textOf(chat.messages.at(-1)))
+      if (vague && !asked) {
+        send({ type: 'text', delta: ASK[language] })
+        await this.save(user, trim([...messages, { role: 'assistant', content: ASK[language] }]), gate.next)
+        return send({ type: 'done', tool_calls: 0, input_tokens: 0, output_tokens: 0, models: [] })
+      }
       const result = streamText({
         model: this.model!, instructions: `${INSTRUCTIONS}\n\nCurrent state, from the app:\n${await this.state(user, gate.next, here)}\n\n${LANGUAGE[language]}`, messages,
+        prepareStep: ({ stepNumber }) => (vague && stepNumber === 0 ? { toolChoice: 'required' } : {}),
         tools: await this.tools(mcp, message, gate, input => this.deliverTo(user, input, messages, here)), stopWhen: isStepCount(MAX_STEPS), toolCallConcurrency: 1,
         reasoning: 'low', maxRetries: 0, timeout: { totalMs: 60_000, chunkMs: 15_000 }, onError: ({ error }) => console.error('genie:', error instanceof Error ? error.message : error),
       })
@@ -255,6 +266,8 @@ export class Genie {
       [user.id, JSON.stringify(messages).replaceAll('\\u0000', ''), gate && JSON.stringify(gate)])
   }
 }
+
+const textOf = (m?: ModelMessage) => (!m || m.role === 'tool' ? '' : typeof m.content === 'string' ? m.content : m.content.flatMap(p => (p.type === 'text' ? [p.text] : [])).join(''))
 
 /** The chat shows plain text, but some models use bold however firmly they are told not to. */
 const unstarred = (text: string) => text.replaceAll('*', '')

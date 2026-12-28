@@ -111,6 +111,7 @@ It scores what was put in carts and ordered against the raw dataset, not what Ge
 | "Something nice" got an order preview instead of a question | The prompt says when to ask, and a sample request checks it |
 | "Jain food" found only Street Food, because the search looked for the word "food" | Words that do not name a dish are ignored in searches |
 | Asked for 10 portions over budget, Genie sometimes offered fewer. Only repeating the case showed it, after a run that passed 46 of 46 | Genie previews exactly what was asked and says it is over budget |
+| "Something nice" again: it passed in the full run, but repeated 10 times, Genie added a dish without asking twice (28 December) | Code now recognises messages that name no food and asks the question itself, without the AI |
 | "हाँ दो कर दो" ("yes, make it two") added two more, making three | The prompt and the MCP tool description now say that "make it two" sets the total |
 
 ## Get a test token
