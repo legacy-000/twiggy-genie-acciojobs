@@ -6,7 +6,7 @@ import { Kitchen } from './Kitchen.tsx'
 import { CITIES, locate } from './place.ts'
 import { stepName } from './Ticket.tsx'
 
-interface Order { order_id: string; from: { name: string; km: number } | null; customer: string; status: string; minutes_left: number; total: number; placed_at: string; rider_id: string | null; rider: string | null; real: boolean; taken_at: string | null; picked_up_at: string | null; pickup_code: string | null; log: { at: string; event: string; by: string }[]; items: { name: string; quantity: number }[]; complaints: { complaint_id: string; issue: string }[] }
+interface Order { order_id: string; from: { name: string; km: number } | null; customer: string; status: string; minutes_left: number; total: number; placed_at: string; rider_id: string | null; rider: string | null; real: boolean; taken_at: string | null; picked_up_at: string | null; pickup_code: string | null; to: { address: string | null; map: string | null } | null; log: { at: string; event: string; by: string }[]; items: { name: string; quantity: number }[]; complaints: { complaint_id: string; issue: string }[] }
 interface Board { me: { name: string; role: 'manager' | 'rider' }; restaurant: { name: string } | null; city: string; riders: { id: string; name: string }[]; invite: string | null; nearby_km: number; orders: Order[] }
 interface Metrics { orders: number; today: number; sales: number; cancelled: number; average_order: number; customers: number; restaurants: number; riders: number; groups: number; by_code: number; wait_seconds: number | null; ride_seconds: number | null; wrong_codes: number; rating: { average: number | null; n: number }
   stages: { status: string; n: number }[]; top: { name: string; city: string; orders: number; sales: number }[]; issues: { issue: string; n: number }[] }
@@ -33,6 +33,7 @@ export function Partner() {
       <small>{o.customer}, {rs(o.total)}, order {o.order_id}, {time(o.placed_at)}</small>
       {o.complaints.map(c => <p className="err" key={c.complaint_id}>Complaint {c.complaint_id}: {c.issue.replace(/_/g, ' ')}</p>)}
       {o.pickup_code && live.includes(o) && <p>Pickup code for {o.rider}: <b className="code">{o.pickup_code}</b></p>}
+      {o.to && (o.to.address ? <p>Deliver to <b>{o.to.address}</b><br /><a href={o.to.map!} target="_blank" rel="noopener noreferrer">Open in Google Maps</a></p> : <p className="usage">Address hidden, because this demo login is public. Ask the customer where to go.</p>)}
       {!!o.log.length && <details className="trace"><summary>Full log</summary><ol>{o.log.map((l, i) => <li key={i}>{time(l.at, '2-digit')}, {EVENT[l.event] ?? l.event}, by {l.by}</li>)}</ol></details>}</div>
     {!manager && pool.includes(o) && <button className="btn main" onClick={() => step(o, 'take')}>Take delivery</button>}
     {!manager && live.includes(o) && <form key={o.picked_up_at ?? 'pickup'} onSubmit={e => { e.preventDefault(); const f = e.currentTarget; step(o, o.picked_up_at ? 'deliver' : 'pickup', { code: new FormData(f).get('code') }); f.reset() }}>
@@ -50,7 +51,7 @@ export function Partner() {
     {manager && <><h2>Your riders</h2><p>{board.riders.length ? board.riders.map(r => r.name).join(', ') + '.' : 'None yet.'} Other riders within {board.nearby_km} km can also take your orders.</p><p>To have a rider of your own, whom you can choose for an order, give them this code. They add it when they register at {location.host}/?partner.</p><code className="token">{board.invite}</code></>}
     {manager && <><h2>Menu, offer and reviews</h2><Kitchen /></>}
     {!!past.length && <><h2>Finished</h2>{list(past, true)}</>}
-    <p className="fine">An order that no rider takes is delivered by the simulator. Customers’ addresses are never shown here.</p></main>
+    <p className="fine">An order that no rider takes is delivered by the simulator. {manager ? 'Customers’ addresses are never shown here.' : 'You see a customer’s address only while you carry their food.'}</p></main>
 }
 
 /** A rider who works alone sees orders near their area, which they can move to where they are. */

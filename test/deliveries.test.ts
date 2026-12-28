@@ -199,6 +199,29 @@ test('a rider can register without a restaurant and work around their own area',
   assert.deepEqual([await move(riders[0]!, { city: 'Pune' }), await move({}, { city: 'Pune' })], [409, 401])
 })
 
+test('only the rider carrying the food sees the address, from pickup to the door', async () => {
+  const { id, customer } = await order(), [me, other] = [riders[0]!, riders[1]!], where = '77 Hidden Lane'
+  const shown = async (h: H) => JSON.stringify(await board(h)).includes(where), mine = async () => (await board(me)).orders.find((o: any) => o.order_id === id).to
+  assert.deepEqual([await shown(me), await shown(manager)], [false, false])
+  await act(me, id, 'take')
+  assert.equal(await mine(), null, 'accepting is not enough')
+  await act(me, id, 'pickup', { code: (await board(manager)).orders.find((o: any) => o.order_id === id).pickup_code })
+  const to = await mine()
+  assert.equal(to.address, '77 Hidden Lane, Bengaluru')
+  assert.equal(new URL(to.map).searchParams.get('destination'), to.address) // typed only, so there is no exact spot
+  assert.deepEqual([await shown(other), await shown(manager)], [false, false])
+  await s.db.query('UPDATE orders SET lat=12.95,lng=77.61 WHERE id=$1', [id])
+  assert.equal(new URL((await mine()).map).searchParams.get('destination'), '12.95,77.61')
+  // With a public demo login, on either side, only demo customers are shown
+  const as = (kind: string, email: string, now: string) => s.db.query(`UPDATE ${kind} SET email=$2 WHERE email=$1`, [email, now])
+  await as('staff', 'm@example.com', 'm@demo.test'); assert.deepEqual(await mine(), { address: null, map: null }); await as('staff', 'm@demo.test', 'm@example.com')
+  await as('staff', 'r0@example.com', 'r0@demo.test'); assert.deepEqual(await mine(), { address: null, map: null })
+  await s.db.query("UPDATE users SET email='asha@demo.test' WHERE id=(SELECT user_id FROM orders WHERE id=$1)", [id]); assert.ok((await mine()).address)
+  await as('staff', 'r0@demo.test', 'r0@example.com')
+  await act(me, id, 'deliver', { code: (await live(id, customer)).delivery.code })
+  assert.deepEqual([await mine(), await shown(me)], [null, false], 'gone after the handover')
+})
+
 test('a rider who takes an order and never comes does not hold it', async () => {
   const { id, customer } = await order(), me = riders[1]!
   assert.equal(await act(me, id, 'take'), 204)

@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { checkPassword, DEMO, DUMMY, hashPassword, point, ProfileFields, sha } from './auth.ts'
 import type { Commerce, OrderRow } from './commerce.ts'
-import { distanceKm } from './catalog.ts'
+import { CITIES, distanceKm } from './catalog.ts'
 import type { Db } from './db.ts'
 import { homeOf, NEARBY_KM, reach } from './deliveries.ts'
 import { AppError } from './errors.ts'
@@ -25,7 +25,7 @@ const COLUMNS = 'id,name,email,role,restaurant_id,city,lat,lng', DAYS = 14
 /**
  * The restaurant's side: a manager sees the orders customers place there and gives them to riders.
  * Anyone can register here and nobody checks that they own the restaurant, so no screen ever shows
- * a customer's surname, email, address or allergies. The simulator still moves orders along.
+ * a customer's surname, email or allergies, and only the rider carrying the food sees the address. The simulator still moves orders along.
  */
 export class Partners {
   constructor(private readonly db: Db, private readonly commerce: Commerce) {}
@@ -98,8 +98,8 @@ export class Partners {
   /** Everything one screen needs. A manager sees the restaurant's orders. A rider sees their own deliveries, and what waits at nearby restaurants. */
   async board(me: Staff) {
     const manager = me.role === 'manager', home = homeOf(this.commerce, me), place = me.restaurant_id ? this.commerce.catalog.restaurants.get(me.restaurant_id)! : null
-    const { rows } = await this.db.query<OrderRow & { customer: string; rider_id: string | null; rider: string | null; pickup_code: string | null; taken_at: Date | null; picked_up_at: Date | null; real: boolean }>(
-      `SELECT o.*,split_part(u.name,' ',1) AS customer,u.email IS NOT NULL AS real,r.rider_id,r.pickup_code,r.taken_at,r.picked_up_at,r.seen_lat,r.seen_lng,r.seen_at,s.name AS rider FROM orders o JOIN users u ON u.id=o.user_id
+    const { rows } = await this.db.query<OrderRow & { customer: string; rider_id: string | null; rider: string | null; pickup_code: string | null; taken_at: Date | null; picked_up_at: Date | null; real: boolean; address: string; demo_customer: boolean; open_login: boolean }>(
+      `SELECT o.*,split_part(u.name,' ',1) AS customer,u.email IS NOT NULL AS real,coalesce(u.email LIKE '%@demo.test',false) AS demo_customer,EXISTS (SELECT 1 FROM staff m WHERE m.restaurant_id=o.restaurant_id AND m.role='manager' AND m.email LIKE '%@demo.test') AS open_login,r.rider_id,r.pickup_code,r.taken_at,r.picked_up_at,r.seen_lat,r.seen_lng,r.seen_at,s.name AS rider FROM orders o JOIN users u ON u.id=o.user_id
        LEFT JOIN deliveries r ON r.order_id=o.id LEFT JOIN staff s ON s.id=r.rider_id
        WHERE o.restaurant_id = ANY($1) ${manager ? '' : 'AND (r.rider_id=$2 OR (r.order_id IS NULL AND u.email IS NOT NULL AND o.cancelled_at IS NULL AND o.out_at>$3))'} ORDER BY ${manager ? '' : '(r.rider_id IS NOT NULL AND r.delivered_at IS NULL AND o.cancelled_at IS NULL) DESC,'} o.placed_at DESC LIMIT 30`, manager ? [[me.restaurant_id]] : [await reach(this.db, this.commerce, me), me.id, this.commerce.now()])
     const ids = rows.map(o => o.id)
@@ -115,12 +115,23 @@ export class Partners {
         // Riders of other restaurants learn the name only once the delivery is theirs
         customer: (o.restaurant_id === me.restaurant_id || o.rider_id) && o.customer || 'Customer', ...this.commerce.progress(o), total: o.total, placed_at: o.placed_at.toISOString(), rider_id: o.rider_id, rider: o.rider, real: o.real,
         taken_at: o.taken_at?.toISOString() ?? null, picked_up_at: o.picked_up_at?.toISOString() ?? null,
+        to: o.rider_id === me.id && o.picked_up_at && this.commerce.progress(o).status === 'OUT_FOR_DELIVERY' ? this.door(me, o) : null,
         pickup_code: manager && !o.picked_up_at ? o.pickup_code : null,
         log: log.filter(l => l.order_id === o.id).map(l => ({ at: l.at.toISOString(), event: l.event, by: l.name ?? 'Customer' })),
         items: items.filter(i => i.order_id === o.id).map(i => ({ name: i.name, quantity: i.quantity })),
         complaints: complaints.filter(c => c.order_id === o.id).map(c => ({ complaint_id: c.id, issue: c.issue })),
       })),
     }
+  }
+
+  /** Where to bring the food. The demo logins are public, so with those a real customer's address stays hidden: anyone could be reading. */
+  private door(me: Staff, o: { address: string; lat: number | null; lng: number | null; restaurant_id: string; demo_customer: boolean; open_login: boolean }) {
+    if (!o.demo_customer && (o.open_login || me.email.endsWith('@demo.test'))) return { address: null, map: null }
+    const { city } = this.commerce.catalog.restaurants.get(o.restaurant_id)!, centre = CITIES[city]!
+    // An address that was only typed sits on the city centre, so the map gets its words instead
+    const exact = o.lat !== null && o.lng !== null && distanceKm(centre, { lat: o.lat, lng: o.lng }) > 0.01
+    const address = o.address.toLowerCase().includes(city.toLowerCase()) ? o.address : `${o.address}, ${city}`
+    return { address, map: `https://www.google.com/maps/dir/?${new URLSearchParams({ api: '1', destination: exact ? `${o.lat},${o.lng}` : address })}` }
   }
 
   /** Where to pick up, when it is not the rider's own restaurant. */
