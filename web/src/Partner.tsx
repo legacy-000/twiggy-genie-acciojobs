@@ -3,10 +3,11 @@ import { api, ApiError, plain, rs, say } from './api.ts'
 import { Photo } from './food.tsx'
 import { GoogleButton } from './Google.tsx'
 import { Kitchen } from './Kitchen.tsx'
+import { CITIES, locate } from './place.ts'
 import { stepName } from './Ticket.tsx'
 
 interface Order { order_id: string; from: { name: string; km: number } | null; customer: string; status: string; minutes_left: number; total: number; placed_at: string; rider_id: string | null; rider: string | null; real: boolean; taken_at: string | null; picked_up_at: string | null; pickup_code: string | null; log: { at: string; event: string; by: string }[]; items: { name: string; quantity: number }[]; complaints: { complaint_id: string; issue: string }[] }
-interface Board { me: { name: string; role: 'manager' | 'rider' }; restaurant: { name: string; city: string }; riders: { id: string; name: string }[]; invite: string | null; nearby_km: number; orders: Order[] }
+interface Board { me: { name: string; role: 'manager' | 'rider' }; restaurant: { name: string } | null; city: string; riders: { id: string; name: string }[]; invite: string | null; nearby_km: number; orders: Order[] }
 interface Metrics { orders: number; today: number; sales: number; cancelled: number; average_order: number; customers: number; restaurants: number; riders: number; groups: number; by_code: number; wait_seconds: number | null; ride_seconds: number | null; wrong_codes: number; rating: { average: number | null; n: number }
   stages: { status: string; n: number }[]; top: { name: string; city: string; orders: number; sales: number }[]; issues: { issue: string; n: number }[] }
 type Mode = 'login' | 'restaurant' | 'rider'
@@ -28,7 +29,7 @@ export function Partner() {
   const manager = board.me.role === 'manager', pool = manager ? [] : board.orders.filter(o => !o.rider_id), live = board.orders.filter(o => !pool.includes(o) && !['DELIVERED', 'CANCELLED'].includes(o.status)), past = board.orders.filter(o => !live.includes(o) && !pool.includes(o))
   const step = (o: Order, action: string, body = {}) => act(api('POST', `/api/partner/orders/${o.order_id}/${action}`, body))
   const list = (orders: Order[], done = false) => <ul className={done ? 'jobs done' : 'jobs'}>{orders.map(o => <li key={o.order_id}>
-    <div><h3>{stepName(o.status)}{o.minutes_left ? `, ${o.minutes_left} min left` : ''}</h3>{o.from && <p>Pick up at <b>{o.from.name}</b>, {o.from.km} km from {board.restaurant.name}</p>}<p>{o.items.map(i => `${i.quantity} × ${plain(i.name)}`).join(', ')}</p>
+    <div><h3>{stepName(o.status)}{o.minutes_left ? `, ${o.minutes_left} min left` : ''}</h3>{o.from && <p>Pick up at <b>{o.from.name}</b>, {o.from.km} km from {board.restaurant?.name ?? 'your area'}</p>}<p>{o.items.map(i => `${i.quantity} × ${plain(i.name)}`).join(', ')}</p>
       <small>{o.customer}, {rs(o.total)}, order {o.order_id}, {time(o.placed_at)}</small>
       {o.complaints.map(c => <p className="err" key={c.complaint_id}>Complaint {c.complaint_id}: {c.issue.replace(/_/g, ' ')}</p>)}
       {o.pickup_code && live.includes(o) && <p>Pickup code for {o.rider}: <b className="code">{o.pickup_code}</b></p>}
@@ -41,14 +42,30 @@ export function Partner() {
       {o.picked_up_at ? <Sharing order={o.order_id} customer={o.customer} /> : <p className="usage">After pickup, {o.customer} can see your location until you hand over the food.</p>}</form>}
     {manager && (live.includes(o) && o.real && !o.picked_up_at && o.status !== 'OUT_FOR_DELIVERY' ? <label className="field">Rider<select value={o.rider_id ?? ''} disabled={!board.riders.length && !o.rider_id} onChange={e => step(o, 'rider', { rider_id: e.target.value })}>
       <option value="" disabled>{board.riders.length ? 'Choose' : 'No riders yet'}</option>{o.rider_id && !board.riders.some(r => r.id === o.rider_id) && <option value={o.rider_id}>{o.rider}, from nearby</option>}{board.riders.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label> : o.rider && <p>Rider: {o.rider}</p>)}</li>)}</ul>
-  return <main className="friend partner"><h1>{board.restaurant.name}</h1><p>{board.me.name}, {manager ? 'manager' : 'rider'}, {board.restaurant.city}. {logOut}</p>
+  return <main className="friend partner"><h1>{board.restaurant?.name ?? 'Deliveries near you'}</h1><p>{board.me.name}, {manager ? 'manager' : 'rider'}, {board.city}. {logOut}</p>
     {(error || lost) && <p className="err" role="alert">{error || lost}</p>}
-    {!manager && <><h2>Waiting for a rider</h2><p>From {board.restaurant.name} and restaurants within {board.nearby_km} km. The first rider to take one gets it.</p>{pool.length ? list(pool) : <p>No requests right now. New ones appear here by themselves.</p>}</>}
-    <h2>{manager ? 'Orders now' : 'Your deliveries'}</h2>{live.length ? list(live) : <p>{manager ? 'No orders right now. New ones appear here by themselves.' : 'Nothing yet. Take a request above, or your manager can give you one.'}</p>}
-    {manager && <><h2>Your riders</h2><p>{board.riders.length ? board.riders.map(r => r.name).join(', ') + '.' : 'None yet.'} Riders from restaurants within {board.nearby_km} km can also take your orders.</p><p>To add one, give them this code. They register at {location.host}/?partner.</p><code className="token">{board.invite}</code></>}
+    {!manager && <><h2>Waiting for a rider</h2><p>From {board.restaurant ? `${board.restaurant.name} and restaurants within ${board.nearby_km} km` : `restaurants within ${board.nearby_km} km of your area`}. The first rider to take one gets it.</p>
+      {!board.restaurant && <Move act={act} />}{pool.length ? list(pool) : <p>No requests right now. New ones appear here by themselves.</p>}</>}
+    <h2>{manager ? 'Orders now' : 'Your deliveries'}</h2>{live.length ? list(live) : <p>{manager ? 'No orders right now. New ones appear here by themselves.' : board.restaurant ? 'Nothing yet. Take a request above, or your manager can give you one.' : 'Nothing yet. Take a request above.'}</p>}
+    {manager && <><h2>Your riders</h2><p>{board.riders.length ? board.riders.map(r => r.name).join(', ') + '.' : 'None yet.'} Other riders within {board.nearby_km} km can also take your orders.</p><p>To have a rider of your own, whom you can choose for an order, give them this code. They add it when they register at {location.host}/?partner.</p><code className="token">{board.invite}</code></>}
     {manager && <><h2>Menu, offer and reviews</h2><Kitchen /></>}
     {!!past.length && <><h2>Finished</h2>{list(past, true)}</>}
     <p className="fine">An order that no rider takes is delivered by the simulator. Customers’ addresses are never shown here.</p></main>
+}
+
+/** A rider who works alone sees orders near their area, which they can move to where they are. */
+function Move({ act }: { act: (job: Promise<unknown>) => void }) {
+  const [busy, setBusy] = useState(false)
+  return <p><button className="link" type="button" disabled={busy} onClick={() => { setBusy(true); act(locate().then(p => api('PUT', '/api/partner/area', { city: p.city, lat: p.lat, lng: p.lng })).finally(() => setBusy(false))) }}>{busy ? 'Finding you' : 'Move my area to where I am now'}</button></p>
+}
+
+/** The area a new rider works in: a city, or the exact place if they share it. */
+function Area() {
+  const [city, setCity] = useState('Bengaluru'), [spot, setSpot] = useState<{ lat: number; lng: number }>(), [busy, setBusy] = useState(false), [said, setSaid] = useState<{ text: string; bad?: boolean }>({ text: 'Without your location, your area is the city centre.' })
+  const find = () => { setBusy(true); locate().then(p => { setCity(p.city); setSpot(p); setSaid({ text: `Your area is around ${p.address || p.city}.` }) }, e => setSaid({ text: say(e), bad: true })).finally(() => setBusy(false)) }
+  return <><label className="field">City you deliver in<select name="city" value={city} onChange={e => { setCity(e.target.value); setSpot(undefined); setSaid({ text: 'Your area is the city centre.' }) }}>{Object.keys(CITIES).map(c => <option key={c}>{c}</option>)}</select></label>
+    <button className="btn" type="button" style={{ marginTop: 14 }} disabled={busy} onClick={find}>{busy ? 'Finding you' : 'Use my location'}</button><p className={said.bad ? 'err' : 'usage'} style={{ margin: '10px 0' }} role="status">{said.text}</p>
+    {spot && <><input type="hidden" name="lat" value={spot.lat} /><input type="hidden" name="lng" value={spot.lng} /></>}</>
 }
 
 /** Sends this phone's position while the rider carries an order. The browser asks the rider first. */
@@ -96,7 +113,7 @@ function Door({ done }: { done: () => void }) {
   const form = useRef<HTMLFormElement>(null)
   const withGoogle = async (credential: string) => {
     setError('')
-    const f = Object.fromEntries([...new FormData(form.current!)].filter(([k, v]) => v && ['name', 'restaurant_id', 'code'].includes(k)))
+    const f = Object.fromEntries([...new FormData(form.current!)].filter(([k, v]) => v && ['name', 'restaurant_id', 'code', 'city', 'lat', 'lng'].includes(k)))
     try { await api('POST', '/api/partner/google', { credential, ...f }); done() } catch (e) { setError(say(e)) }
   }
   const submit = async (form: HTMLFormElement) => {
@@ -107,7 +124,7 @@ function Door({ done }: { done: () => void }) {
     <form key={mode} ref={form} onSubmit={e => { e.preventDefault(); void submit(e.currentTarget) }}><h2>{TITLE[mode]}</h2>
       {mode === 'restaurant' && <><label className="field">Find your restaurant<input value={q} onChange={e => setQ(e.target.value)} placeholder="Name or city" /></label>
         <label className="field">Restaurant<select name="restaurant_id" required>{places.map(p => <option key={p.restaurant_id} value={p.restaurant_id}>{p.name}, {p.city}</option>)}</select></label></>}
-      {mode === 'rider' && <label className="field">Code from your manager<input name="code" required maxLength={40} autoComplete="off" /></label>}
+      {mode === 'rider' && <><Area /><details className="trace"><summary>I work for one restaurant</summary><label className="field">Code from your manager<input name="code" maxLength={40} autoComplete="off" /></label></details></>}
       {mode !== 'login' && <label className="field">Your name<input name="name" required maxLength={60} autoComplete="name" /></label>}
       <GoogleButton done={c => void withGoogle(c)} />
       <label className="field">Email<input name="email" type="email" required autoComplete="email" /></label>

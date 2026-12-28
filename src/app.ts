@@ -16,7 +16,7 @@ import { Groups } from './group.ts'
 import { Kitchen, NewDish, NewOffer } from './kitchen.ts'
 import { createMcpServer } from './mcp.ts'
 import { OAuth } from './oauth.ts'
-import { GoogleStaff, Partners, RegisterRestaurant, RegisterRider, type Login, type Staff } from './partners.ts'
+import { GoogleStaff, Partners, RegisterRestaurant, RegisterRider, RiderArea, type Login, type Member, type Staff } from './partners.ts'
 import { NewPlace, Places, readMapsLink } from './places.ts'
 import { Reviews } from './reviews.ts'
 
@@ -157,7 +157,7 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
   app.delete('/api/group/:code/items/:item', friends, async (req, res) => { res.json(await groups.remove(code(req), bearer(req), z.coerce.number().int().positive().max(2 ** 31 - 1).parse(req.params.item))) })
 
   // ---- restaurants and riders: their own accounts and cookie, no way into a customer's ----
-  const partners = new Partners(db, commerce), STAFF = 'twiggy_staff', desk = (res: Response) => res.locals.staff as Staff
+  const partners = new Partners(db, commerce), STAFF = 'twiggy_staff', desk = (res: Response) => res.locals.staff as Staff, member = (res: Response) => res.locals.staff as Member
   const staff: RequestHandler = async (req, res, next) => {
     const s = await partners.staffFor(cookie(req, STAFF))
     if (!s) throw new AppError('unauthorized', 'Log in first.', 401)
@@ -165,6 +165,7 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
     next()
   }
   const inRestaurant: RequestHandler = (_req, res, next) => { if (!res.locals.staff.restaurant_id) throw new AppError('restaurants_only', 'Only the restaurant can do this.', 403); next() }
+  const onOrders: RequestHandler = (_req, res, next) => { if (res.locals.staff.role === 'admin') throw new AppError('riders_only', 'Only restaurants and riders can do this.', 403); next() }
   const enter = async (req: Request, res: Response, s: Login) => {
     res.cookie(STAFF, await partners.issue(s), { httpOnly: true, sameSite: 'strict', secure: req.secure, maxAge: 14 * 86_400_000, path: '/api/partner' }).json({ role: s.role })
   }
@@ -176,24 +177,25 @@ export function createApp(db: Db, commerce: Commerce, model?: LanguageModel, pub
   app.post('/api/partner/google', door, async (req, res) => { const g = await googleUser(req); await enter(req, res, await partners.google(g, GoogleStaff.parse(req.body))) })
   app.post('/api/partner/logout', async (req, res) => { await partners.logOut(cookie(req, STAFF)); res.clearCookie(STAFF, { path: '/api/partner' }).status(204).end() })
   app.get('/api/partner', staff, async (_req, res) => { res.json(res.locals.staff.role === 'admin' ? { admin: await partners.metrics() } : await partners.board(desk(res))) })
-  app.post('/api/partner/orders/:id/rider', staff, inRestaurant, async (req, res) => { await deliveries.assign(desk(res), id(req), z.object({ rider_id: z.uuid() }).parse(req.body).rider_id); res.status(204).end() })
+  app.put('/api/partner/area', staff, onOrders, async (req, res) => { await partners.move(desk(res), RiderArea.parse(req.body)); res.status(204).end() })
+  app.post('/api/partner/orders/:id/rider', staff, onOrders, async (req, res) => { await deliveries.assign(desk(res), id(req), z.object({ rider_id: z.uuid() }).parse(req.body).rider_id); res.status(204).end() })
   const kitchen = new Kitchen(db, commerce)
-  app.get('/api/partner/menu', staff, inRestaurant, (_req, res) => { res.json(kitchen.menu(desk(res))) })
-  app.post('/api/partner/dishes', staff, inRestaurant, async (req, res) => { res.status(201).json(await kitchen.addDish(desk(res), NewDish.parse(req.body))) })
-  app.delete('/api/partner/dishes/:id', staff, inRestaurant, async (req, res) => { res.json(await kitchen.removeDish(desk(res), id(req))) })
-  app.put('/api/partner/offer', staff, inRestaurant, async (req, res) => { res.json(await kitchen.setOffer(desk(res), NewOffer.parse(req.body))) })
-  app.delete('/api/partner/offer', staff, inRestaurant, async (_req, res) => { res.json(await kitchen.clearOffer(desk(res))) })
-  app.get('/api/partner/reviews', staff, inRestaurant, async (_req, res) => { res.json(await reviews.mine(desk(res))) })
-  app.post('/api/partner/reviews/:id', staff, inRestaurant, async (req, res) => { await reviews.reply(desk(res), id(req), z.object({ reply: z.string().trim().min(1).max(300) }).parse(req.body).reply); res.status(204).end() })
-  app.post('/api/partner/orders/:id/take', staff, inRestaurant, async (req, res) => { await deliveries.take(desk(res), id(req)); res.status(204).end() })
-  app.post('/api/partner/orders/:id/release', staff, inRestaurant, async (req, res) => { await deliveries.release(desk(res), id(req)); res.status(204).end() })
-  app.post('/api/partner/orders/:id/position', staff, inRestaurant, limit(60, (_req, res) => desk(res).id), async (req, res) => {
+  app.get('/api/partner/menu', staff, inRestaurant, (_req, res) => { res.json(kitchen.menu(member(res))) })
+  app.post('/api/partner/dishes', staff, inRestaurant, async (req, res) => { res.status(201).json(await kitchen.addDish(member(res), NewDish.parse(req.body))) })
+  app.delete('/api/partner/dishes/:id', staff, inRestaurant, async (req, res) => { res.json(await kitchen.removeDish(member(res), id(req))) })
+  app.put('/api/partner/offer', staff, inRestaurant, async (req, res) => { res.json(await kitchen.setOffer(member(res), NewOffer.parse(req.body))) })
+  app.delete('/api/partner/offer', staff, inRestaurant, async (_req, res) => { res.json(await kitchen.clearOffer(member(res))) })
+  app.get('/api/partner/reviews', staff, inRestaurant, async (_req, res) => { res.json(await reviews.mine(member(res))) })
+  app.post('/api/partner/reviews/:id', staff, inRestaurant, async (req, res) => { await reviews.reply(member(res), id(req), z.object({ reply: z.string().trim().min(1).max(300) }).parse(req.body).reply); res.status(204).end() })
+  app.post('/api/partner/orders/:id/take', staff, onOrders, async (req, res) => { await deliveries.take(desk(res), id(req)); res.status(204).end() })
+  app.post('/api/partner/orders/:id/release', staff, onOrders, async (req, res) => { await deliveries.release(desk(res), id(req)); res.status(204).end() })
+  app.post('/api/partner/orders/:id/position', staff, onOrders, limit(60, (_req, res) => desk(res).id), async (req, res) => {
     await deliveries.seen(desk(res), id(req), z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).parse(req.body)); res.status(204).end()
   })
   // Slow enough that a four-digit code cannot be guessed, also because five wrong tries replace it
   const guesses = limit(10, (_req, res) => desk(res).id), codeIn = (req: Request) => z.object({ code: z.string().trim().max(10) }).parse(req.body).code
-  app.post('/api/partner/orders/:id/pickup', staff, inRestaurant, guesses, async (req, res) => { await deliveries.pickUp(desk(res), id(req), codeIn(req)); res.status(204).end() })
-  app.post('/api/partner/orders/:id/deliver', staff, inRestaurant, guesses, async (req, res) => { await deliveries.deliver(desk(res), id(req), codeIn(req)); res.status(204).end() })
+  app.post('/api/partner/orders/:id/pickup', staff, onOrders, guesses, async (req, res) => { await deliveries.pickUp(desk(res), id(req), codeIn(req)); res.status(204).end() })
+  app.post('/api/partner/orders/:id/deliver', staff, onOrders, guesses, async (req, res) => { await deliveries.deliver(desk(res), id(req), codeIn(req)); res.status(204).end() })
 
   // ---- Genie: one JSON event per line, as they happen ----
   app.get('/api/chat', session, async (_req, res) => { res.json({ ready: !!genie.model, messages: await genie.history(me(res)) }) })

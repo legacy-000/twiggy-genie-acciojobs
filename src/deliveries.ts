@@ -10,24 +10,27 @@ const WAITING = ['PLACED', 'ACCEPTED', 'PREPARING'], TRIES = 5
 const LONGEST = 24 * 3_600_000
 /** Further away than this is somebody trying the demo from another city, not a rider on the way. */
 const TOO_FAR_KM = 60
-/** A rider sees orders from restaurants this close to their own. Measured between restaurants, as idle riders are not tracked. */
+/** A rider sees orders from restaurants this close to their area, or to their own restaurant. Idle riders are not tracked. */
 export const NEARBY_KM = 5
 /** Real minutes to reach the restaurant after taking an order. Then the simulator carries on, so nobody can hold food by not showing up. */
 const HOLD = 15 * 60_000
 const newCode = () => String(randomInt(10_000)).padStart(4, '0')
 interface Delivery { order_id: string; rider_id: string; pickup_code: string; drop_code: string; tries: number; taken_at: Date; picked_up_at: Date | null; delivered_at: Date | null }
 
+/** Where someone's work is centred: their restaurant, or the area a rider who works alone has chosen. */
+export function homeOf(commerce: Commerce, me: Staff): { city: string; lat: number; lng: number } {
+  return me.restaurant_id ? commerce.catalog.restaurants.get(me.restaurant_id)! : { city: me.city!, lat: me.lat!, lng: me.lng! }
+}
 /** Restaurants whose orders this person may handle. Others only count with a manager, who has to read out the pickup code. */
 export async function reach(sql: Sql, commerce: Commerce, me: Staff): Promise<string[]> {
-  if (me.role === 'manager') return [me.restaurant_id]
-  const all = commerce.catalog.restaurants, home = all.get(me.restaurant_id)!
-  const near = [...all.values()].filter(r => r.city === home.city && distanceKm(r, home) <= NEARBY_KM).map(r => r.id)
+  if (me.role === 'manager') return [me.restaurant_id!]
+  const home = homeOf(commerce, me), near = [...commerce.catalog.restaurants.values()].filter(r => r.city === home.city && distanceKm(r, home) <= NEARBY_KM).map(r => r.id)
   const { rows } = await sql.query<{ restaurant_id: string }>("SELECT restaurant_id FROM staff WHERE role='manager' AND restaurant_id = ANY($1)", [near])
-  return [...new Set([me.restaurant_id, ...rows.map(r => r.restaurant_id)])]
+  return [...new Set([...(me.restaurant_id ? [me.restaurant_id] : []), ...rows.map(r => r.restaurant_id)])]
 }
 
 /**
- * Real riders. An order is offered to the riders of its own and nearby restaurants until one takes it. From then on two codes move it
+ * Real riders. An order is offered to every rider nearby until one takes it. From then on two codes move it
  * along, not the clock: the restaurant's code at pickup and the customer's at the door. Each side only sees its own.
  *
  * Every change locks the rider, then the order, always in that order: two riders cannot take the same order, one
@@ -49,7 +52,7 @@ export class Deliveries {
   private async give(by: Staff, orderId: string, riderId: string) {
     await this.db.tx(async sql => {
       const now = this.commerce.now()
-      const { rows: [rider] } = await sql.query("SELECT id FROM staff WHERE id=$1 AND role='rider' AND restaurant_id=$2 FOR UPDATE", [riderId, by.restaurant_id])
+      const { rows: [rider] } = await sql.query("SELECT id FROM staff WHERE id=$1 AND role='rider' AND ($2::text IS NULL OR restaurant_id=$2) FOR UPDATE", [riderId, by.role === 'manager' ? by.restaurant_id : null])
       if (!rider) throw new AppError('rider_not_found', 'That rider does not work for your restaurant.', 404)
       const o = await this.lock(sql, by, orderId), { rows: [d] } = await sql.query<Delivery>('SELECT * FROM deliveries WHERE order_id=$1', [orderId])
       if (d?.rider_id === riderId) return // a double tap

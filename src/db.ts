@@ -123,6 +123,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS staff (
     id uuid PRIMARY KEY, email text NOT NULL UNIQUE, password_hash text NOT NULL, name text NOT NULL, role text NOT NULL CHECK (role IN ('manager','rider','admin')),
     restaurant_id text REFERENCES restaurants, CHECK ((role='admin') = (restaurant_id IS NULL)), invite text UNIQUE, created_at timestamptz NOT NULL DEFAULT now())`,
+  // A rider may work alone: then their area says which orders are near. Both lines, so that an older database gets the new rule
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS city text, ADD COLUMN IF NOT EXISTS lat float8, ADD COLUMN IF NOT EXISTS lng float8`,
+  `ALTER TABLE staff DROP CONSTRAINT IF EXISTS staff_check, DROP CONSTRAINT IF EXISTS staff_place,
+    ADD CONSTRAINT staff_place CHECK (CASE role WHEN 'admin' THEN restaurant_id IS NULL WHEN 'manager' THEN restaurant_id IS NOT NULL ELSE restaurant_id IS NOT NULL OR (city IS NOT NULL AND lat IS NOT NULL AND lng IS NOT NULL) END)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS one_manager ON staff (restaurant_id) WHERE role='manager'`,
   `CREATE TABLE IF NOT EXISTS staff_tokens (hash text PRIMARY KEY, staff_id uuid NOT NULL REFERENCES staff ON DELETE CASCADE, expires_at timestamptz NOT NULL)`,
   `ALTER TABLE orders ADD COLUMN IF NOT EXISTS live_eta timestamptz`,

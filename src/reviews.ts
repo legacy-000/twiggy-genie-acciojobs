@@ -1,7 +1,7 @@
 import type { Commerce } from './commerce.ts'
 import type { Db } from './db.ts'
 import { AppError } from './errors.ts'
-import type { Staff } from './partners.ts'
+import type { Member } from './partners.ts'
 
 interface Row { order_id: string; name: string; rating: number; issues: string[]; comment: string; shared: boolean; reply: string | null; created_at: Date }
 
@@ -16,11 +16,11 @@ export class Reviews {
     return { ...(await this.scores(restaurantId)), reviews: rows }
   }
   /** For the restaurant: all of its feedback, to answer. */
-  async mine(me: Staff) {
+  async mine(me: Member) {
     this.managerOnly(me)
     return { ...(await this.scores(me.restaurant_id)), reviews: await this.rows(me.restaurant_id, false) }
   }
-  async reply(me: Staff, orderId: string, text: string) {
+  async reply(me: Member, orderId: string, text: string) {
     this.managerOnly(me)
     const { rows } = await this.db.query('UPDATE feedback f SET reply=$3 FROM orders o WHERE o.id=f.order_id AND f.order_id=$1 AND o.restaurant_id=$2 RETURNING f.order_id', [orderId, me.restaurant_id, text])
     if (!rows.length) throw new AppError('review_not_found', 'Your restaurant has no such review.', 404)
@@ -37,5 +37,5 @@ export class Reviews {
     const { rows: dishes } = await this.db.query<{ dish_id: string; name: string; average: number; count: number }>('SELECT d.id AS dish_id,d.name,round(avg(r.stars),1)::float8 AS average,count(*)::int AS count FROM dish_ratings r JOIN dishes d ON d.id=r.dish_id WHERE d.restaurant_id=$1 GROUP BY d.id ORDER BY average DESC,count DESC,d.id', [restaurantId])
     return { ...all!, dishes }
   }
-  private managerOnly(me: Staff) { if (me.role !== 'manager') throw new AppError('managers_only', 'Only the manager can see reviews.', 403) }
+  private managerOnly(me: Member) { if (me.role !== 'manager') throw new AppError('managers_only', 'Only the manager can see reviews.', 403) }
 }

@@ -4,7 +4,7 @@ import type { Dish, Offer } from './catalog.ts'
 import type { Commerce } from './commerce.ts'
 import type { Db, Sql } from './db.ts'
 import { AppError } from './errors.ts'
-import type { Staff } from './partners.ts'
+import type { Member } from './partners.ts'
 import { ALLERGENS, label, readAllergens } from './safety.ts'
 
 const MAX_ADDED = 30
@@ -25,7 +25,7 @@ export const NewOffer = z.object({ percent: z.number().int().min(5).max(60), min
 export class Kitchen {
   constructor(private readonly db: Db, private readonly commerce: Commerce) {}
 
-  menu(me: Staff) {
+  menu(me: Member) {
     this.managerOnly(me)
     const { menus, offers } = this.commerce.catalog
     return {
@@ -34,7 +34,7 @@ export class Kitchen {
     }
   }
 
-  async addDish(me: Staff, d: z.output<typeof NewDish>) {
+  async addDish(me: Member, d: z.output<typeof NewDish>) {
     this.managerOnly(me)
     contradiction(d)
     const id = `X${randomBytes(4).toString('hex').toUpperCase()}`
@@ -54,7 +54,7 @@ export class Kitchen {
     return this.menu(me)
   }
 
-  async removeDish(me: Staff, dishId: string) {
+  async removeDish(me: Member, dishId: string) {
     this.managerOnly(me)
     await this.db.tx(async sql => {
       const { rows: [d] } = await sql.query<{ name: string }>('UPDATE dishes SET removed_at=now() WHERE id=$1 AND restaurant_id=$2 AND added AND removed_at IS NULL RETURNING name', [dishId, me.restaurant_id])
@@ -66,7 +66,7 @@ export class Kitchen {
   }
 
   /** dish_ids null covers the whole menu. A preview that showed the old offer stops being valid by itself. */
-  async setOffer(me: Staff, o: z.output<typeof NewOffer>) {
+  async setOffer(me: Member, o: z.output<typeof NewOffer>) {
     this.managerOnly(me)
     const mine = new Set(this.commerce.catalog.menus.get(me.restaurant_id)!.filter(d => !d.removed).map(d => d.id))
     if (o.dish_ids?.some(id => !mine.has(id))) throw new AppError('dish_not_found', 'The offer includes a dish that is not on your menu.', 404)
@@ -80,15 +80,15 @@ export class Kitchen {
     return this.menu(me)
   }
 
-  async clearOffer(me: Staff) {
+  async clearOffer(me: Member) {
     this.managerOnly(me)
     await this.db.tx(async sql => { await sql.query('DELETE FROM offers WHERE restaurant_id=$1', [me.restaurant_id]); await this.log(sql, me, 'offer_ended', '') })
     this.commerce.catalog.offers.delete(me.restaurant_id)
     return this.menu(me)
   }
 
-  private managerOnly(me: Staff) { if (me.role !== 'manager') throw new AppError('managers_only', 'Only the manager can change the menu.', 403) }
-  private log(sql: Sql, me: Staff, event: string, detail: string) {
+  private managerOnly(me: Member) { if (me.role !== 'manager') throw new AppError('managers_only', 'Only the manager can change the menu.', 403) }
+  private log(sql: Sql, me: Member, event: string, detail: string) {
     return sql.query('INSERT INTO audit_log (at,event,role,staff_id,detail) VALUES ($1,$2,$3,$4,$5)', [this.commerce.now(), event, me.role, me.id, detail])
   }
 }

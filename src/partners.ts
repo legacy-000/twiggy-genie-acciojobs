@@ -1,21 +1,26 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { checkPassword, DEMO, DUMMY, hashPassword, sha } from './auth.ts'
+import { checkPassword, DEMO, DUMMY, hashPassword, point, ProfileFields, sha } from './auth.ts'
 import type { Commerce, OrderRow } from './commerce.ts'
 import { distanceKm } from './catalog.ts'
 import type { Db } from './db.ts'
-import { NEARBY_KM, reach } from './deliveries.ts'
+import { homeOf, NEARBY_KM, reach } from './deliveries.ts'
 import { AppError } from './errors.ts'
 import type { GoogleUser } from './google.ts'
 
 const who = { name: z.string().trim().min(1).max(60), email: z.email().max(200).transform(e => e.toLowerCase()), password: z.string().min(8).max(200) }
 export const RegisterRestaurant = z.object({ ...who, restaurant_id: z.string().max(10) })
-export const RegisterRider = z.object({ ...who, code: z.string().trim().max(40) })
-export const GoogleStaff = z.object({ name: z.string().trim().max(60).default(''), restaurant_id: z.string().max(10).optional(), code: z.string().trim().max(40).optional() })
+export const RiderArea = z.object({ city: ProfileFields.city, lat: z.coerce.number().min(-90).max(90).optional(), lng: z.coerce.number().min(-180).max(180).optional() })
+type Area = z.output<typeof RiderArea>
+/** A rider gives the area they work in, or the code of a restaurant they work for. */
+export const RegisterRider = RiderArea.partial().extend({ ...who, code: z.string().trim().max(40).optional() })
+export const GoogleStaff = RiderArea.partial().extend({ name: z.string().trim().max(60).default(''), restaurant_id: z.string().max(10).optional(), code: z.string().trim().max(40).optional() })
 interface Person { name: string; email: string; password?: string; sub?: string }
-export interface Staff { id: string; name: string; email: string; role: 'manager' | 'rider'; restaurant_id: string }
+export interface Staff { id: string; name: string; email: string; role: 'manager' | 'rider'; restaurant_id: string | null; city: string | null; lat: number | null; lng: number | null }
+/** Someone at a restaurant, not a rider who works alone. */
+export type Member = Staff & { restaurant_id: string }
 export type Login = Staff | (Omit<Staff, 'role' | 'restaurant_id'> & { role: 'admin'; restaurant_id: null })
-const COLUMNS = 'id,name,email,role,restaurant_id', DAYS = 14
+const COLUMNS = 'id,name,email,role,restaurant_id,city,lat,lng', DAYS = 14
 
 /**
  * The restaurant's side: a manager sees the orders customers place there and gives them to riders.
@@ -37,8 +42,12 @@ export class Partners {
     return this.insert(p, 'manager', p.restaurant_id)
   }
 
-  /** A rider belongs to the restaurant whose code they were given. */
-  async registerRider(p: Person & { code: string }) {
+  /** Riders register on their own. With a restaurant's code they also become one of its riders, whom its manager can choose. */
+  async registerRider(p: Person & Partial<Area> & { code?: string }) {
+    if (!p.code) {
+      if (!p.city) throw new AppError('area_needed', 'Choose the city you deliver in.')
+      return this.insert(p, 'rider', null, area({ ...p, city: p.city }))
+    }
     const { rows: [m] } = await this.db.query<Staff>(`SELECT ${COLUMNS} FROM staff WHERE invite=$1 AND role='manager'`, [p.code])
     if (!m) throw new AppError('wrong_code', 'That code does not match a restaurant. Ask your manager for the current one.', 404)
     return this.insert(p, 'rider', m.restaurant_id)
@@ -59,7 +68,7 @@ export class Partners {
     if (s) return s
     const person = { name: form.name || g.name || 'Staff', email: g.email, sub: g.sub }
     if (form.restaurant_id) return this.registerRestaurant({ ...person, restaurant_id: form.restaurant_id })
-    if (form.code) return this.registerRider({ ...person, code: form.code })
+    if (form.code || form.city) return this.registerRider({ ...person, code: form.code, city: form.city, lat: form.lat, lng: form.lng })
     throw new AppError('not_registered', 'This Google account is not registered yet. Choose Register a restaurant or Register as a rider first.', 404)
   }
 
@@ -79,9 +88,16 @@ export class Partners {
   }
   async logOut(token = '') { await this.db.query('DELETE FROM staff_tokens WHERE hash=$1', [sha(token)]) }
 
+  /** A rider who works alone can move to where they are now. */
+  async move(me: Staff, to: Area) {
+    if (me.restaurant_id) throw new AppError('has_restaurant', 'Your area is around your restaurant.', 409)
+    const a = area(to)
+    await this.db.query('UPDATE staff SET city=$2,lat=$3,lng=$4 WHERE id=$1', [me.id, a.city, a.lat, a.lng])
+  }
+
   /** Everything one screen needs. A manager sees the restaurant's orders. A rider sees their own deliveries, and what waits at nearby restaurants. */
   async board(me: Staff) {
-    const manager = me.role === 'manager', place = this.commerce.catalog.restaurants.get(me.restaurant_id)!
+    const manager = me.role === 'manager', home = homeOf(this.commerce, me), place = me.restaurant_id ? this.commerce.catalog.restaurants.get(me.restaurant_id)! : null
     const { rows } = await this.db.query<OrderRow & { customer: string; rider_id: string | null; rider: string | null; pickup_code: string | null; taken_at: Date | null; picked_up_at: Date | null; real: boolean }>(
       `SELECT o.*,split_part(u.name,' ',1) AS customer,u.email IS NOT NULL AS real,r.rider_id,r.pickup_code,r.taken_at,r.picked_up_at,r.seen_lat,r.seen_lng,r.seen_at,s.name AS rider FROM orders o JOIN users u ON u.id=o.user_id
        LEFT JOIN deliveries r ON r.order_id=o.id LEFT JOIN staff s ON s.id=r.rider_id
@@ -93,9 +109,9 @@ export class Partners {
     const { rows: riders } = manager ? await this.db.query<{ id: string; name: string }>("SELECT id,name FROM staff WHERE restaurant_id=$1 AND role='rider' ORDER BY name", [me.restaurant_id]) : { rows: [] }
     const { rows: [m] } = manager ? await this.db.query<{ invite: string }>('SELECT invite FROM staff WHERE id=$1', [me.id]) : { rows: [] }
     return {
-      me: { name: me.name, role: me.role }, restaurant: { name: place.name, city: place.city }, riders, invite: m?.invite ?? null, nearby_km: NEARBY_KM,
+      me: { name: me.name, role: me.role }, restaurant: place && { name: place.name }, city: home.city, riders, invite: m?.invite ?? null, nearby_km: NEARBY_KM,
       orders: rows.map(o => ({
-        order_id: o.id, from: this.from(place, o.restaurant_id),
+        order_id: o.id, from: this.from(home, o.restaurant_id),
         // Riders of other restaurants learn the name only once the delivery is theirs
         customer: (o.restaurant_id === me.restaurant_id || o.rider_id) && o.customer || 'Customer', ...this.commerce.progress(o), total: o.total, placed_at: o.placed_at.toISOString(), rider_id: o.rider_id, rider: o.rider, real: o.real,
         taken_at: o.taken_at?.toISOString() ?? null, picked_up_at: o.picked_up_at?.toISOString() ?? null,
@@ -151,12 +167,17 @@ export class Partners {
     await this.db.query("INSERT INTO staff (id,email,password_hash,name,role) VALUES ($1,'admin@demo.test',$2,'Admin Demo','admin') ON CONFLICT DO NOTHING", [randomUUID(), await hashPassword(DEMO.password)])
   }
 
-  private async insert(p: Person, role: Staff['role'], restaurantId: string): Promise<Staff> {
-    const { rows } = await this.db.query<Staff>(`INSERT INTO staff (id,email,password_hash,name,role,restaurant_id,invite,google_sub) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
-      [randomUUID(), p.email, p.password ? await hashPassword(p.password) : null, p.name, role, restaurantId, role === 'manager' ? randomBytes(9).toString('base64url') : null, p.sub ?? null])
+  private async insert(p: Person, role: Staff['role'], restaurantId: string | null, at?: { city: string; lat: number; lng: number }): Promise<Staff> {
+    const { rows } = await this.db.query<Staff>(`INSERT INTO staff (id,email,password_hash,name,role,restaurant_id,invite,google_sub,city,lat,lng) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
+      [randomUUID(), p.email, p.password ? await hashPassword(p.password) : null, p.name, role, restaurantId, role === 'manager' ? randomBytes(9).toString('base64url') : null, p.sub ?? null, at?.city ?? null, at?.lat ?? null, at?.lng ?? null])
     if (rows[0]) { await this.log(rows[0], 'registered'); return rows[0] }
     const { rows: [same] } = await this.db.query('SELECT 1 FROM staff WHERE email=$1', [p.email])
     throw same ? new AppError('email_taken', 'This email is already registered. Log in instead.', 409) : new AppError('restaurant_taken', 'This restaurant already has a manager.', 409)
   }
+}
+/** To about 100 metres: enough to find nearby orders, without keeping somebody's front door. */
+function area(a: Area) {
+  const { lat, lng } = point(a.city, a.lat, a.lng)
+  return { city: a.city, lat: Number(lat.toFixed(3)), lng: Number(lng.toFixed(3)) }
 }
 const ignoreTaken = (e: unknown) => { if (!(e instanceof AppError)) throw e }

@@ -169,6 +169,36 @@ test('nearby riders are offered the order too, and far ones, or other cities, ar
   assert.equal(await act(a.rider, id, 'deliver', { code: delivery.code }), 204)
 })
 
+test('a rider can register without a restaurant and work around their own area', async () => {
+  const home = s.commerce.catalog.restaurants.get('R085')!, join = (email: string, more: object) => s.post('/api/partner/rider', { name: 'Solo', email, password: 'long enough', ...more })
+  assert.equal((await join('none@example.com', {})).status, 400, 'an area is needed')
+  assert.equal((await join('far@example.com', { city: 'Bengaluru', lat: 19.07, lng: 72.87 })).status, 400, 'Mumbai is not in Bengaluru')
+  const solo = cookieOf(await join('solo@example.com', { city: 'Bengaluru', lat: home.lat + 0.01, lng: home.lng, code: '' })), pune = cookieOf(await join('pune@example.com', { city: 'Pune' })), { id, customer } = await order()
+  const seen = async (h: H) => (await board(h)).orders.find((o: any) => o.order_id === id)
+  const b = await board(solo)
+  assert.deepEqual([b.restaurant, b.city, b.me.role, b.invite, b.riders], [null, 'Bengaluru', 'rider', null, []])
+  assert.deepEqual((await seen(solo)).from, { name: home.name, km: 1.1 })
+  assert.equal((await seen(solo)).customer, 'Customer')
+  assert.equal(await seen(pune), undefined)
+  assert.equal(await act(pune, id, 'take'), 404)
+  // Nothing of the restaurant's own is open to them
+  for (const path of ['menu', 'reviews']) assert.equal((await fetch(`${s.url}/api/partner/${path}`, { headers: solo })).status, 403)
+  const { rows: [row] } = await s.db.query<{ id: string }>("SELECT id FROM staff WHERE email='solo@example.com'")
+  assert.equal(await act(manager, id, 'rider', { rider_id: row!.id }), 404, 'a manager can only choose their own riders')
+  assert.equal(await act(solo, id, 'rider', { rider_id: row!.id }), 403)
+  assert.equal(await act(solo, id, 'take'), 204)
+  const pickup = (await seen(manager)).pickup_code, { delivery } = await live(id, customer)
+  assert.equal(await act(solo, id, 'pickup', { code: pickup }), 204)
+  assert.equal(await act(solo, id, 'position', { lat: 12.96, lng: 77.6 }), 204)
+  assert.equal(await act(solo, id, 'deliver', { code: delivery.code }), 204)
+  // Moving changes what they see
+  const move = (h: H, to: object) => fetch(`${s.url}/api/partner/area`, { method: 'PUT', headers: { ...h, 'content-type': 'application/json' }, body: JSON.stringify(to) }).then(r => r.status), next = await order()
+  assert.ok((await board(solo)).orders.some((o: any) => o.order_id === next.id))
+  assert.equal(await move(solo, { city: 'Pune' }), 204)
+  assert.ok(!(await board(solo)).orders.some((o: any) => o.order_id === next.id))
+  assert.deepEqual([await move(riders[0]!, { city: 'Pune' }), await move({}, { city: 'Pune' })], [409, 401])
+})
+
 test('a rider who takes an order and never comes does not hold it', async () => {
   const { id, customer } = await order(), me = riders[1]!
   assert.equal(await act(me, id, 'take'), 204)
