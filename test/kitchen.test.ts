@@ -104,7 +104,7 @@ test('the arrival time turns late instead of promising the past', async () => {
   assert.equal((await live()).late, false)
   const { invite } = await json(fetch(`${s.url}/api/partner`, { headers: boss })), rider = cookieOf(await s.post('/api/partner/rider', { name: 'Kiran', email: 'kiran@example.com', password: 'long enough', code: invite }))
   assert.equal((await s.post(`/api/partner/orders/${o.order_id}/take`, {}, rider)).status, 204)
-  s.skip(90)
+  s.skip(14)
   const late = await live()
   assert.equal(late.late, true)
   assert.ok(new Date(late.at) > s.commerce.now())

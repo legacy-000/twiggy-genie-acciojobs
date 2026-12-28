@@ -5,8 +5,8 @@ import { GoogleButton } from './Google.tsx'
 import { Kitchen } from './Kitchen.tsx'
 import { stepName } from './Ticket.tsx'
 
-interface Order { order_id: string; customer: string; status: string; minutes_left: number; total: number; placed_at: string; rider_id: string | null; rider: string | null; real: boolean; taken_at: string | null; picked_up_at: string | null; pickup_code: string | null; log: { at: string; event: string; by: string }[]; items: { name: string; quantity: number }[]; complaints: { complaint_id: string; issue: string }[] }
-interface Board { me: { name: string; role: 'manager' | 'rider' }; restaurant: { name: string; city: string }; riders: { id: string; name: string }[]; invite: string | null; orders: Order[] }
+interface Order { order_id: string; from: { name: string; km: number } | null; customer: string; status: string; minutes_left: number; total: number; placed_at: string; rider_id: string | null; rider: string | null; real: boolean; taken_at: string | null; picked_up_at: string | null; pickup_code: string | null; log: { at: string; event: string; by: string }[]; items: { name: string; quantity: number }[]; complaints: { complaint_id: string; issue: string }[] }
+interface Board { me: { name: string; role: 'manager' | 'rider' }; restaurant: { name: string; city: string }; riders: { id: string; name: string }[]; invite: string | null; nearby_km: number; orders: Order[] }
 interface Metrics { orders: number; today: number; sales: number; cancelled: number; average_order: number; customers: number; restaurants: number; riders: number; groups: number; by_code: number; wait_seconds: number | null; ride_seconds: number | null; wrong_codes: number; rating: { average: number | null; n: number }
   stages: { status: string; n: number }[]; top: { name: string; city: string; orders: number; sales: number }[]; issues: { issue: string; n: number }[] }
 type Mode = 'login' | 'restaurant' | 'rider'
@@ -28,7 +28,7 @@ export function Partner() {
   const manager = board.me.role === 'manager', pool = manager ? [] : board.orders.filter(o => !o.rider_id), live = board.orders.filter(o => !pool.includes(o) && !['DELIVERED', 'CANCELLED'].includes(o.status)), past = board.orders.filter(o => !live.includes(o) && !pool.includes(o))
   const step = (o: Order, action: string, body = {}) => act(api('POST', `/api/partner/orders/${o.order_id}/${action}`, body))
   const list = (orders: Order[], done = false) => <ul className={done ? 'jobs done' : 'jobs'}>{orders.map(o => <li key={o.order_id}>
-    <div><h3>{stepName(o.status)}{o.minutes_left ? `, ${o.minutes_left} min left` : ''}</h3><p>{o.items.map(i => `${i.quantity} × ${plain(i.name)}`).join(', ')}</p>
+    <div><h3>{stepName(o.status)}{o.minutes_left ? `, ${o.minutes_left} min left` : ''}</h3>{o.from && <p>Pick up at <b>{o.from.name}</b>, {o.from.km} km from {board.restaurant.name}</p>}<p>{o.items.map(i => `${i.quantity} × ${plain(i.name)}`).join(', ')}</p>
       <small>{o.customer}, {rs(o.total)}, order {o.order_id}, {time(o.placed_at)}</small>
       {o.complaints.map(c => <p className="err" key={c.complaint_id}>Complaint {c.complaint_id}: {c.issue.replace(/_/g, ' ')}</p>)}
       {o.pickup_code && live.includes(o) && <p>Pickup code for {o.rider}: <b className="code">{o.pickup_code}</b></p>}
@@ -37,14 +37,15 @@ export function Partner() {
     {!manager && live.includes(o) && <form key={o.picked_up_at ?? 'pickup'} onSubmit={e => { e.preventDefault(); const f = e.currentTarget; step(o, o.picked_up_at ? 'deliver' : 'pickup', { code: new FormData(f).get('code') }); f.reset() }}>
       <label className="field">{o.picked_up_at ? 'Code from the customer' : 'Code from the restaurant'}<input name="code" required inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" /></label>
       <button className="btn main">{o.picked_up_at ? 'Delivered' : 'Picked up'}</button>{!o.picked_up_at && <button className="link" type="button" onClick={() => step(o, 'release')}>Give it back</button>}
+      {!o.picked_up_at && <p className="usage">Pick it up within 15 minutes, or the simulator delivers it.</p>}
       {o.picked_up_at ? <Sharing order={o.order_id} customer={o.customer} /> : <p className="usage">After pickup, {o.customer} can see your location until you hand over the food.</p>}</form>}
-    {manager && (live.includes(o) && o.real && !o.picked_up_at && o.status !== 'OUT_FOR_DELIVERY' ? <label className="field">Rider<select value={o.rider_id ?? ''} disabled={!board.riders.length} onChange={e => step(o, 'rider', { rider_id: e.target.value })}>
-      <option value="" disabled>{board.riders.length ? 'Choose' : 'No riders yet'}</option>{board.riders.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label> : o.rider && <p>Rider: {o.rider}</p>)}</li>)}</ul>
+    {manager && (live.includes(o) && o.real && !o.picked_up_at && o.status !== 'OUT_FOR_DELIVERY' ? <label className="field">Rider<select value={o.rider_id ?? ''} disabled={!board.riders.length && !o.rider_id} onChange={e => step(o, 'rider', { rider_id: e.target.value })}>
+      <option value="" disabled>{board.riders.length ? 'Choose' : 'No riders yet'}</option>{o.rider_id && !board.riders.some(r => r.id === o.rider_id) && <option value={o.rider_id}>{o.rider}, from nearby</option>}{board.riders.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label> : o.rider && <p>Rider: {o.rider}</p>)}</li>)}</ul>
   return <main className="friend partner"><h1>{board.restaurant.name}</h1><p>{board.me.name}, {manager ? 'manager' : 'rider'}, {board.restaurant.city}. {logOut}</p>
     {(error || lost) && <p className="err" role="alert">{error || lost}</p>}
-    {!manager && <><h2>Waiting for a rider</h2>{pool.length ? list(pool) : <p>No requests right now. New ones appear here by themselves.</p>}</>}
+    {!manager && <><h2>Waiting for a rider</h2><p>From {board.restaurant.name} and restaurants within {board.nearby_km} km. The first rider to take one gets it.</p>{pool.length ? list(pool) : <p>No requests right now. New ones appear here by themselves.</p>}</>}
     <h2>{manager ? 'Orders now' : 'Your deliveries'}</h2>{live.length ? list(live) : <p>{manager ? 'No orders right now. New ones appear here by themselves.' : 'Nothing yet. Take a request above, or your manager can give you one.'}</p>}
-    {manager && <><h2>Your riders</h2><p>{board.riders.length ? board.riders.map(r => r.name).join(', ') : 'None yet.'}</p><p>To add one, give them this code. They register at {location.host}/?partner.</p><code className="token">{board.invite}</code></>}
+    {manager && <><h2>Your riders</h2><p>{board.riders.length ? board.riders.map(r => r.name).join(', ') + '.' : 'None yet.'} Riders from restaurants within {board.nearby_km} km can also take your orders.</p><p>To add one, give them this code. They register at {location.host}/?partner.</p><code className="token">{board.invite}</code></>}
     {manager && <><h2>Menu, offer and reviews</h2><Kitchen /></>}
     {!!past.length && <><h2>Finished</h2>{list(past, true)}</>}
     <p className="fine">An order that no rider takes is delivered by the simulator. Customers’ addresses are never shown here.</p></main>

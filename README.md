@@ -16,7 +16,7 @@ These three log in at `/?partner` instead:
 | Email | Password | Sees |
 |---|---|---|
 | `restaurant@demo.test` | `twiggy-demo` | Orders placed at Sweet Corner 85, and its riders |
-| `rider@demo.test` | `twiggy-demo` | Requests at that restaurant, and their own deliveries |
+| `rider@demo.test` | `twiggy-demo` | Requests at that restaurant and others within 5 km that have a manager, and their own deliveries |
 | `admin@demo.test` | `twiggy-demo` | Totals for all of Twiggy, no customer details |
 
 Reviewers share these two, so you may see someone else's cart or chat. Signing up takes a minute and gives you your own; any email works, and nothing is sent to it.
@@ -40,7 +40,7 @@ For the MCP server, see [Get a test token](#get-a-test-token).
 | Bonus: suggestions by time of day | Done; weather is not used | `web/src/Home.tsx` |
 | Bonus: group orders, where friends add dishes from a shared link | Done | `src/group.ts`, `web/src/Friend.tsx` |
 | Ours: restaurant, rider and admin panels at `/?partner` | Done. Nobody checks that a manager owns the restaurant | `src/partners.ts`, `web/src/Partner.tsx` |
-| Ours: riders take requests, with a code at pickup and at the door, and a log of every step | Done. If no rider takes an order, the simulator delivers it. A rider who allows it is shown at their phone's real position from pickup to the door | `src/deliveries.ts` |
+| Ours: riders of the restaurant and of others within 5 km get each request, and the first to accept has it. A code at pickup and at the door, and a log of every step | Done. The 5 km are between restaurants, since idle riders are not tracked. If no rider takes an order, or the one who did has not picked it up in 15 minutes, the simulator delivers it. A rider who allows it is shown at their phone's real position from pickup to the door | `src/deliveries.ts` |
 | Ours: restaurants add dishes, set an offer for chosen dishes, and answer reviews | Done. Automated test accounts see only the dataset, at list prices | `src/kitchen.ts`, `src/reviews.ts` |
 | Ours: customers rate each dish, and can share their review | Done | `src/reviews.ts` |
 | Ours: expected arrival time that turns late when a real rider is | Done. Uses past rides once a restaurant has three, the distance before that | `src/deliveries.ts` |

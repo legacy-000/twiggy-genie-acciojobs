@@ -2,7 +2,9 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { checkPassword, DEMO, DUMMY, hashPassword, sha } from './auth.ts'
 import type { Commerce, OrderRow } from './commerce.ts'
+import { distanceKm } from './catalog.ts'
 import type { Db } from './db.ts'
+import { NEARBY_KM, reach } from './deliveries.ts'
 import { AppError } from './errors.ts'
 import type { GoogleUser } from './google.ts'
 
@@ -77,13 +79,13 @@ export class Partners {
   }
   async logOut(token = '') { await this.db.query('DELETE FROM staff_tokens WHERE hash=$1', [sha(token)]) }
 
-  /** Everything one screen needs. A manager sees the restaurant's orders, a rider only their own deliveries. */
+  /** Everything one screen needs. A manager sees the restaurant's orders. A rider sees their own deliveries, and what waits at nearby restaurants. */
   async board(me: Staff) {
     const manager = me.role === 'manager', place = this.commerce.catalog.restaurants.get(me.restaurant_id)!
     const { rows } = await this.db.query<OrderRow & { customer: string; rider_id: string | null; rider: string | null; pickup_code: string | null; taken_at: Date | null; picked_up_at: Date | null; real: boolean }>(
       `SELECT o.*,split_part(u.name,' ',1) AS customer,u.email IS NOT NULL AS real,r.rider_id,r.pickup_code,r.taken_at,r.picked_up_at,r.seen_lat,r.seen_lng,r.seen_at,s.name AS rider FROM orders o JOIN users u ON u.id=o.user_id
        LEFT JOIN deliveries r ON r.order_id=o.id LEFT JOIN staff s ON s.id=r.rider_id
-       WHERE o.restaurant_id=$1 ${manager ? '' : 'AND (r.rider_id=$2 OR (r.order_id IS NULL AND u.email IS NOT NULL AND o.cancelled_at IS NULL AND o.out_at>$3))'} ORDER BY o.placed_at DESC LIMIT 30`, manager ? [me.restaurant_id] : [me.restaurant_id, me.id, this.commerce.now()])
+       WHERE o.restaurant_id = ANY($1) ${manager ? '' : 'AND (r.rider_id=$2 OR (r.order_id IS NULL AND u.email IS NOT NULL AND o.cancelled_at IS NULL AND o.out_at>$3))'} ORDER BY ${manager ? '' : '(r.rider_id IS NOT NULL AND r.delivered_at IS NULL AND o.cancelled_at IS NULL) DESC,'} o.placed_at DESC LIMIT 30`, manager ? [[me.restaurant_id]] : [await reach(this.db, this.commerce, me), me.id, this.commerce.now()])
     const ids = rows.map(o => o.id)
     const { rows: items } = await this.db.query<{ order_id: string; name: string; quantity: number }>('SELECT order_id,name,quantity FROM order_items WHERE order_id = ANY($1) ORDER BY dish_id', [ids])
     const { rows: complaints } = manager ? await this.db.query<{ order_id: string; id: string; issue: string }>('SELECT order_id,id,issue FROM complaints WHERE order_id = ANY($1) ORDER BY created_at', [ids]) : { rows: [] }
@@ -91,9 +93,11 @@ export class Partners {
     const { rows: riders } = manager ? await this.db.query<{ id: string; name: string }>("SELECT id,name FROM staff WHERE restaurant_id=$1 AND role='rider' ORDER BY name", [me.restaurant_id]) : { rows: [] }
     const { rows: [m] } = manager ? await this.db.query<{ invite: string }>('SELECT invite FROM staff WHERE id=$1', [me.id]) : { rows: [] }
     return {
-      me: { name: me.name, role: me.role }, restaurant: { name: place.name, city: place.city }, riders, invite: m?.invite ?? null,
+      me: { name: me.name, role: me.role }, restaurant: { name: place.name, city: place.city }, riders, invite: m?.invite ?? null, nearby_km: NEARBY_KM,
       orders: rows.map(o => ({
-        order_id: o.id, customer: o.customer || 'Customer', ...this.commerce.progress(o), total: o.total, placed_at: o.placed_at.toISOString(), rider_id: o.rider_id, rider: o.rider, real: o.real,
+        order_id: o.id, from: this.from(place, o.restaurant_id),
+        // Riders of other restaurants learn the name only once the delivery is theirs
+        customer: (o.restaurant_id === me.restaurant_id || o.rider_id) && o.customer || 'Customer', ...this.commerce.progress(o), total: o.total, placed_at: o.placed_at.toISOString(), rider_id: o.rider_id, rider: o.rider, real: o.real,
         taken_at: o.taken_at?.toISOString() ?? null, picked_up_at: o.picked_up_at?.toISOString() ?? null,
         pickup_code: manager && !o.picked_up_at ? o.pickup_code : null,
         log: log.filter(l => l.order_id === o.id).map(l => ({ at: l.at.toISOString(), event: l.event, by: l.name ?? 'Customer' })),
@@ -101,6 +105,12 @@ export class Partners {
         complaints: complaints.filter(c => c.order_id === o.id).map(c => ({ complaint_id: c.id, issue: c.issue })),
       })),
     }
+  }
+
+  /** Where to pick up, when it is not the rider's own restaurant. */
+  private from(home: { lat: number; lng: number }, id: string) {
+    const r = this.commerce.catalog.restaurants.get(id)!
+    return r === home ? null : { name: r.name, km: Number(distanceKm(home, r).toFixed(1)) }
   }
 
   /** The whole of Twiggy in numbers. Totals only, never a person. There is no way to register as an admin. */

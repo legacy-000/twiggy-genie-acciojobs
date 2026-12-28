@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
+import { distanceKm } from '../src/catalog.ts'
+import { NEARBY_KM } from '../src/deliveries.ts'
 import { startServer, type Server } from './helpers.ts'
 
 type H = Record<string, string>
@@ -140,4 +142,44 @@ test('orders from automated tests are left to the simulator', async () => {
   assert.ok(!(await board(riders[2]!)).orders.some((x: any) => x.order_id === o.order_id))
   s.skip(60)
   assert.equal((await call('track_order', { order_id: o.order_id })).status, 'DELIVERED')
+})
+
+test('nearby riders are offered the order too, and far ones, or other cities, are not', async () => {
+  const { catalog } = s.commerce, home = catalog.restaurants.get('R085')!, rest = [...catalog.restaurants.values()].filter(r => r !== home)
+  const close = rest.find(r => r.city === home.city && distanceKm(r, home) <= NEARBY_KM)!, far = rest.find(r => r.city === home.city && distanceKm(r, home) > NEARBY_KM)!, away = rest.find(r => r.city !== home.city)!
+  const staffAt = async (id: string) => {
+    const boss = cookieOf(await s.post('/api/partner/restaurant', { name: 'Boss', email: `${id}m@example.com`, password: 'long enough', restaurant_id: id }))
+    return { boss, rider: cookieOf(await s.post('/api/partner/rider', { name: `From ${id}`, email: `${id}r@example.com`, password: 'long enough', code: (await board(boss)).invite })) }
+  }
+  const [a, b, c] = [await staffAt(close.id), await staffAt(far.id), await staffAt(away.id)], { id, customer } = await order()
+  const seen = async (h: H) => (await board(h)).orders.find((o: any) => o.order_id === id)
+  const offer = await seen(a.rider)
+  assert.deepEqual([offer.from.name, offer.customer, offer.from.km <= NEARBY_KM], [home.name, 'Customer', true])
+  for (const x of [b, c]) { assert.equal(await seen(x.rider), undefined); assert.equal(await act(x.rider, id, 'take'), 404) }
+  assert.equal(await seen(a.boss), undefined, 'the other restaurant never sees it')
+  assert.equal(await act(a.boss, id, 'rider', { rider_id: offer.order_id }), 400)
+  // Riders of both restaurants tap at the same moment
+  const both = [riders[0]!, a.rider], got = await Promise.all(both.map(r => act(r, id, 'take')))
+  assert.deepEqual([...got].sort(), [204, 409])
+  if (got[0] === 204) { await act(riders[0]!, id, 'release'); assert.equal(await act(a.rider, id, 'take'), 204) }
+  assert.equal((await seen(a.rider)).customer, 'Asha')
+  assert.equal(await seen(riders[0]!), undefined, 'gone for the others')
+  const { pickup_code } = await seen(manager), { delivery } = await live(id, customer)
+  assert.equal(await act(a.rider, id, 'pickup', { code: pickup_code }), 204)
+  assert.equal(await act(a.rider, id, 'deliver', { code: delivery.code }), 204)
+})
+
+test('a rider who takes an order and never comes does not hold it', async () => {
+  const { id, customer } = await order(), me = riders[1]!
+  assert.equal(await act(me, id, 'take'), 204)
+  s.skip(14)
+  assert.equal((await live(id, customer)).delivery.rider, 'Rider')
+  assert.notEqual((await json(fetch(`${s.url}/api/orders/${id}`, { headers: customer }))).status, 'DELIVERED')
+  s.skip(1.5)
+  assert.equal((await live(id, customer)).delivery, null, 'the customer is not told to wait for them')
+  s.skip(4)
+  assert.equal((await json(fetch(`${s.url}/api/orders/${id}`, { headers: customer }))).status, 'DELIVERED')
+  const next = await order()
+  assert.equal(await act(me, next.id, 'take'), 204, 'and the rider is free again')
+  assert.equal(await act(me, next.id, 'release'), 204)
 })

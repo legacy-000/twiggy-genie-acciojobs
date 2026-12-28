@@ -10,11 +10,24 @@ const WAITING = ['PLACED', 'ACCEPTED', 'PREPARING'], TRIES = 5
 const LONGEST = 24 * 3_600_000
 /** Further away than this is somebody trying the demo from another city, not a rider on the way. */
 const TOO_FAR_KM = 60
+/** A rider sees orders from restaurants this close to their own. Measured between restaurants, as idle riders are not tracked. */
+export const NEARBY_KM = 5
+/** Real minutes to reach the restaurant after taking an order. Then the simulator carries on, so nobody can hold food by not showing up. */
+const HOLD = 15 * 60_000
 const newCode = () => String(randomInt(10_000)).padStart(4, '0')
 interface Delivery { order_id: string; rider_id: string; pickup_code: string; drop_code: string; tries: number; taken_at: Date; picked_up_at: Date | null; delivered_at: Date | null }
 
+/** Restaurants whose orders this person may handle. Others only count with a manager, who has to read out the pickup code. */
+export async function reach(sql: Sql, commerce: Commerce, me: Staff): Promise<string[]> {
+  if (me.role === 'manager') return [me.restaurant_id]
+  const all = commerce.catalog.restaurants, home = all.get(me.restaurant_id)!
+  const near = [...all.values()].filter(r => r.city === home.city && distanceKm(r, home) <= NEARBY_KM).map(r => r.id)
+  const { rows } = await sql.query<{ restaurant_id: string }>("SELECT restaurant_id FROM staff WHERE role='manager' AND restaurant_id = ANY($1)", [near])
+  return [...new Set([me.restaurant_id, ...rows.map(r => r.restaurant_id)])]
+}
+
 /**
- * Real riders. An order waits in its restaurant's pool until one rider takes it. From then on two codes move it
+ * Real riders. An order is offered to the riders of its own and nearby restaurants until one takes it. From then on two codes move it
  * along, not the clock: the restaurant's code at pickup and the customer's at the door. Each side only sees its own.
  *
  * Every change locks the rider, then the order, always in that order: two riders cannot take the same order, one
@@ -52,8 +65,8 @@ export class Deliveries {
       if (busy.length) throw new AppError('rider_busy', by.role === 'rider' ? 'Finish your current delivery first.' : 'That rider is already on a delivery.', 409)
       await sql.query(`INSERT INTO deliveries (order_id,rider_id,pickup_code,drop_code,taken_at) VALUES ($1,$2,$3,$4,$5)
         ON CONFLICT (order_id) DO UPDATE SET rider_id=EXCLUDED.rider_id,pickup_code=EXCLUDED.pickup_code,drop_code=EXCLUDED.drop_code,taken_at=EXCLUDED.taken_at,tries=0`, [orderId, riderId, newCode(), newCode(), now])
-      const later = new Date(now.getTime() + LONGEST)
-      await sql.query('UPDATE orders SET live_eta=coalesce(live_eta,delivered_at),out_at=$2,delivered_at=$2 WHERE id=$1', [orderId, later])
+      const gone = new Date(now.getTime() + HOLD)
+      await sql.query('UPDATE orders SET live_eta=coalesce(live_eta,delivered_at),out_at=$2,delivered_at=$3 WHERE id=$1', [orderId, gone, this.sim(gone, 15)])
       await this.log(sql, orderId, now, by.role === 'rider' ? 'taken' : 'assigned', by)
     })
   }
@@ -87,7 +100,7 @@ export class Deliveries {
       }
       if (stage === 'pickup') {
         await sql.query('UPDATE deliveries SET picked_up_at=$2,tries=0 WHERE order_id=$1', [orderId, now])
-        await sql.query('UPDATE orders SET accepted_at=least(accepted_at,$2),preparing_at=least(preparing_at,$2),out_at=$2,live_eta=$3 WHERE id=$1', [orderId, now, new Date(now.getTime() + (await this.ride(sql, o)))])
+        await sql.query('UPDATE orders SET accepted_at=least(accepted_at,$2),preparing_at=least(preparing_at,$2),out_at=$2,live_eta=$3,delivered_at=$4 WHERE id=$1', [orderId, now, new Date(now.getTime() + (await this.ride(sql, o))), new Date(now.getTime() + LONGEST)])
       } else {
         await sql.query('UPDATE deliveries SET delivered_at=$2,tries=0,seen_lat=NULL,seen_lng=NULL,seen_at=NULL WHERE order_id=$1', [orderId, now])
         await sql.query('UPDATE orders SET delivered_at=$2 WHERE id=$1', [orderId, now])
@@ -110,7 +123,7 @@ export class Deliveries {
 
   /** What the customer sees. Only the web app shows the code, never an assistant. */
   async forCustomer(user: User, orderId: string) {
-    const { rows: [d] } = await this.db.query<Delivery & { rider: string }>("SELECT d.*,split_part(s.name,' ',1) AS rider FROM deliveries d JOIN orders o ON o.id=d.order_id JOIN staff s ON s.id=d.rider_id WHERE d.order_id=$1 AND o.user_id=$2 AND o.cancelled_at IS NULL", [orderId, user.id])
+    const { rows: [d] } = await this.db.query<Delivery & { rider: string }>("SELECT d.*,split_part(s.name,' ',1) AS rider FROM deliveries d JOIN orders o ON o.id=d.order_id JOIN staff s ON s.id=d.rider_id WHERE d.order_id=$1 AND o.user_id=$2 AND o.cancelled_at IS NULL AND (d.picked_up_at IS NOT NULL OR o.out_at>$3)", [orderId, user.id, this.commerce.now()])
     return d ? { rider: d.rider, code: d.delivered_at ? null : d.drop_code, picked_up_at: d.picked_up_at?.toISOString() ?? null } : null
   }
 
@@ -148,8 +161,8 @@ export class Deliveries {
     return { o, d }
   }
   private async lock(sql: Sql, me: Staff, orderId: string) {
-    const { rows: [o] } = await sql.query<OrderRow & { user_id: string }>('SELECT * FROM orders WHERE id=$1 AND restaurant_id=$2 FOR UPDATE', [orderId, me.restaurant_id])
-    if (!o) throw new AppError('order_not_found', 'Your restaurant has no such order.', 404)
+    const { rows: [o] } = await sql.query<OrderRow & { user_id: string }>('SELECT * FROM orders WHERE id=$1 AND restaurant_id = ANY($2) FOR UPDATE', [orderId, await reach(sql, this.commerce, me)])
+    if (!o) throw new AppError('order_not_found', me.role === 'manager' ? 'Your restaurant has no such order.' : 'There is no such order near you.', 404)
     return o
   }
   private sim(from: Date, minutes: number) { return new Date(from.getTime() + (minutes * 60_000) / this.commerce.simSpeed) }

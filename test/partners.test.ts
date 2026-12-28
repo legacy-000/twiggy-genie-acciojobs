@@ -35,8 +35,8 @@ test('an order reaches its own restaurant and rider, and nobody else', async () 
   const counts = await Promise.all([rider, idle].map(async h => (await board(h)).orders.length))
   assert.deepEqual(counts.sort(), [0, 1])
   assert.equal((await board(rider)).invite, null)
-  s.skip(60)
-  assert.equal((await board(mine)).orders[0].status, 'PREPARING') // a person has it, so the clock no longer delivers it
+  s.skip(14)
+  assert.equal((await board(mine)).orders[0].status, 'PREPARING') // a person has 15 minutes to come for it
 })
 
 test('staff and customer logins do not mix, and a restaurant has one manager', async () => {
